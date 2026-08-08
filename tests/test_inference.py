@@ -1,0 +1,45 @@
+"""Unit tests for WillowChess inference engine and UCI protocol."""
+
+import chess
+from willowchess.config.config import ModelConfig
+from willowchess.inference.engine import InferenceEngine, PositionEvaluation
+from willowchess.inference.uci import UCIEngine
+from willowchess.model import create_model
+
+
+def test_inference_engine_from_network():
+    config = ModelConfig(num_blocks=2, num_channels=32)
+    model = create_model(config)
+
+    engine = InferenceEngine.from_network(model, device="cpu", skill_level=20, num_simulations=10)
+
+    board = chess.Board()
+    move = engine.get_best_move(board)
+    assert move in board.legal_moves
+
+    eval_result = engine.evaluate_board(board)
+    assert isinstance(eval_result, PositionEvaluation)
+    assert -1.0 <= eval_result.value <= 1.0
+    assert 0.0 <= eval_result.win_probability <= 1.0
+
+
+def test_inference_engine_difficulty():
+    config = ModelConfig(num_blocks=2, num_channels=32)
+    model = create_model(config)
+
+    engine = InferenceEngine.from_network(model, device="cpu", skill_level=0, num_simulations=10)
+    assert engine.skill_level == 0
+
+    board = chess.Board()
+    move = engine.get_best_move(board)
+    assert move in board.legal_moves
+
+
+def test_uci_options():
+    import os
+    uci = UCIEngine()
+    assert "ModelPath" in uci.options
+    assert "SkillLevel" in uci.options
+    assert uci.options["SkillLevel"].value == 20
+    assert "Threads" in uci.options
+    assert uci.options["Threads"].value == max(1, os.cpu_count() or 1)

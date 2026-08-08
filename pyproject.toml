@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "willowchess"
+version = "0.1.0"
+description = "An AlphaZero-style chess engine that learns purely through self-play"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Willow"},
+]
+
+dependencies = [
+    "torch>=2.0",
+    "chess>=1.9",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+stockfish = ["stockfish"]
+onnx = ["onnxruntime>=1.16"]
+dev = ["pytest>=7.0", "pytest-cov", "mypy"]
+
+[project.scripts]
+willowchess = "willowchess.cli.main:main"
+willowchess-uci = "willowchess.cli.main:main_uci"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["willowchess*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true

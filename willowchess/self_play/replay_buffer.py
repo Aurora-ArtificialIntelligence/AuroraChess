@@ -1,0 +1,126 @@
+import os
+import random
+from collections import deque
+from typing import Optional
+
+import logging
+import torch
+
+from willowchess.self_play.worker import GameRecord, TrainingSample
+
+logger = logging.getLogger(__name__)
+
+class ReplayBuffer:
+    """Experience replay buffer for storing self-play games."""
+
+    def __init__(self, capacity: int, min_buffer_size: int = 2000, persist_dir: Optional[str] = None):
+        """Initialise the replay buffer."""
+        self._capacity = capacity
+        self._min_buffer_size = min_buffer_size
+        self._buffer: deque[TrainingSample] = deque(maxlen=capacity)
+        self._persist_dir = persist_dir
+        if self._persist_dir:
+            try:
+                os.makedirs(self._persist_dir, exist_ok=True)
+            except OSError:
+                self._persist_dir = None
+        
+        self._is_dirty = True
+        self._flat_boards: Optional[torch.Tensor] = None
+        self._flat_policies: Optional[torch.Tensor] = None
+        self._flat_values: Optional[torch.Tensor] = None
+            
+    def add_game(self, game_record: GameRecord) -> None:
+        """Add all training samples from a game to the buffer."""
+        self.add_samples(game_record.samples)
+        
+    def add_samples(self, samples: list[TrainingSample]) -> None:
+        """Add training samples directly."""
+        self._buffer.extend(samples)
+        self._is_dirty = True
+        
+    def sample(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Sample a random batch from the buffer.
+        
+        Returns:
+            Tuple of (boards, policies, values) tensors.
+        """
+        size = len(self._buffer)
+        actual_batch_size = min(batch_size, size)
+        
+        if self._is_dirty or self._flat_boards is None:
+            buffer_list = list(self._buffer)
+            boards = torch.stack([sample.board_tensor for sample in buffer_list])
+            policies = torch.stack([sample.policy_target for sample in buffer_list])
+            values = torch.tensor([sample.value_target for sample in buffer_list], dtype=torch.float32)
+            if torch.cuda.is_available():
+                try:
+                    boards = boards.pin_memory()
+                    policies = policies.pin_memory()
+                    values = values.pin_memory()
+                except Exception:
+                    pass
+            self._flat_boards = boards
+            self._flat_policies = policies
+            self._flat_values = values
+            self._is_dirty = False
+            
+        indices = torch.randint(0, size, (actual_batch_size,))
+        return (
+            self._flat_boards[indices],
+            self._flat_policies[indices],
+            self._flat_values[indices]
+        )
+        
+    def save(self, path: Optional[str] = None) -> None:
+        """Persist the buffer to disk for crash recovery."""
+        if not path and not self._persist_dir:
+            return
+            
+        save_path = path or os.path.join(self._persist_dir, "replay_buffer.pt")
+        temp_path = save_path + ".tmp"
+        
+        # Ensure directory exists
+        os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
+        
+        # Save to temp file first for atomicity
+        torch.save(list(self._buffer), temp_path)
+        os.replace(temp_path, save_path)
+        
+    def load(self, path: Optional[str] = None) -> bool:
+        """Load buffer from disk. Returns True if successful."""
+        if not path and not self._persist_dir:
+            return False
+            
+        load_path = path or os.path.join(self._persist_dir, "replay_buffer.pt")
+        if not os.path.exists(load_path):
+            return False
+            
+        try:
+            items = torch.load(load_path, weights_only=False)
+            self._buffer = deque(items, maxlen=self._capacity)
+            self._is_dirty = True
+            return True
+        except Exception as e:
+            logger.error("Failed to load replay buffer from %s: %s", load_path, e)
+            return False
+            
+    @property
+    def min_buffer_size(self) -> int:
+        """Get the minimum buffer size threshold."""
+        return self._min_buffer_size
+
+    @property
+    def capacity(self) -> int:
+        """Get the maximum capacity of the buffer."""
+        return self._capacity
+
+    @property
+    def size(self) -> int:
+        """Get the current number of samples in the buffer."""
+        return len(self._buffer)
+        
+    @property
+    def is_ready(self) -> bool:
+        """Check whether the buffer has enough samples for training."""
+        return self.size >= self._min_buffer_size

@@ -1,0 +1,55 @@
+"""Unit tests for WillowChess trainer and human game processing."""
+
+import chess
+import chess.pgn
+import io
+import torch
+from willowchess.config.config import ModelConfig, TrainingConfig
+from willowchess.config.device import DeviceManager
+from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.model import create_model
+from willowchess.training.human_games import HumanGameProcessor
+from willowchess.training.trainer import Trainer
+
+
+def test_trainer_train_step():
+    model_config = ModelConfig(num_blocks=2, num_channels=32)
+    model = create_model(model_config)
+    training_config = TrainingConfig(batch_size=2)
+    device_manager = DeviceManager("cpu")
+
+    trainer = Trainer(model, training_config, device_manager)
+
+    boards = torch.randn(2, 20, 8, 8)
+    policies = torch.zeros(2, MoveEncoder.POLICY_SIZE)
+    policies[:, 0] = 1.0
+    values = torch.tensor([1.0, -1.0])
+
+    stats = trainer.train_step((boards, policies, values))
+    assert "total_loss" in stats
+    assert "policy_loss" in stats
+    assert "value_loss" in stats
+    assert stats["total_loss"] >= 0.0
+
+
+def test_human_game_processor():
+    board_encoder = BoardEncoder()
+    move_encoder = MoveEncoder()
+    processor = HumanGameProcessor(board_encoder, move_encoder)
+
+    pgn_text = """[Event "Test"]
+[Site "Local"]
+[Date "2026.01.01"]
+[Round "1"]
+[White "Player1"]
+[Black "Player2"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 1-0"""
+
+    samples = processor.pgn_string_to_training_data(pgn_text)
+    assert len(samples) == 4
+    for sample in samples:
+        assert sample.board_tensor.shape == (20, 8, 8)
+        assert sample.policy_target.shape == (MoveEncoder.POLICY_SIZE,)
+        assert sample.value_target in (-1.0, 1.0)

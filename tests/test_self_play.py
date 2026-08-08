@@ -1,0 +1,65 @@
+"""Unit tests for WillowChess self-play and replay buffer."""
+
+import tempfile
+import torch
+from willowchess.config.config import MCTSConfig, ModelConfig, SelfPlayConfig
+from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.model import create_model
+from willowchess.self_play.replay_buffer import ReplayBuffer
+from willowchess.self_play.worker import GameRecord, SelfPlayWorker, TrainingSample
+
+
+def test_self_play_worker_game_generation():
+    model_config = ModelConfig(num_blocks=2, num_channels=32)
+    model = create_model(model_config)
+    mcts_config = MCTSConfig(num_simulations=10)
+    self_play_config = SelfPlayConfig(max_game_length=15, resignation_threshold=-0.99)
+    board_encoder = BoardEncoder()
+    move_encoder = MoveEncoder()
+
+    worker = SelfPlayWorker(
+        model, mcts_config, self_play_config, board_encoder, move_encoder, torch.device("cpu")
+    )
+    game_record = worker.play_game()
+
+    assert isinstance(game_record, GameRecord)
+    assert len(game_record.samples) > 0
+    assert game_record.result in (-1.0, 0.0, 1.0)
+
+
+def test_replay_buffer_add_sample_save_load():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        buffer = ReplayBuffer(capacity=100, persist_dir=tmp_dir)
+
+        sample = TrainingSample(
+            board_tensor=torch.zeros(20, 8, 8),
+            policy_target=torch.zeros(MoveEncoder.POLICY_SIZE),
+            value_target=0.5,
+        )
+
+        buffer.add_samples([sample])
+        assert buffer.size == 1
+
+        boards, policies, values = buffer.sample(batch_size=1)
+        assert boards.shape == (1, 20, 8, 8)
+        assert policies.shape == (1, MoveEncoder.POLICY_SIZE)
+        assert values.shape == (1,)
+
+        buffer.save()
+        new_buffer = ReplayBuffer(capacity=100, persist_dir=tmp_dir)
+        loaded = new_buffer.load()
+        assert loaded
+        assert new_buffer.size == 1
+
+
+def test_replay_buffer_corrupt_load_handling():
+    """Test that ReplayBuffer.load handles corrupt files gracefully without NameError."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        import os
+        bad_path = os.path.join(tmp_dir, "corrupt.pt")
+        with open(bad_path, "w") as f:
+            f.write("not a torch file")
+
+        buffer = ReplayBuffer(capacity=100)
+        assert not buffer.load(bad_path)
+
