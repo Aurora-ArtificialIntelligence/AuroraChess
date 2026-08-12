@@ -63,7 +63,7 @@ class HumanGameProcessor:
                         break
                     samples.extend(self._process_game(game))
         except Exception as e:
-            logger.error("Failed to parse PGN file %s: %s", pgn_path, e)
+            logger.error("[ERR-TRN-004] PGNParseError: Failed to parse PGN file %s: %s", pgn_path, e)
             
         return samples
         
@@ -85,7 +85,7 @@ class HumanGameProcessor:
                     break
                 samples.extend(self._process_game(game))
         except Exception as e:
-            logger.error("Failed to parse PGN string: %s", e)
+            logger.error("[ERR-TRN-004] PGNParseError: Failed to parse PGN string: %s", e)
             
         return samples
         

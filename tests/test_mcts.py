@@ -2,7 +2,7 @@
 
 import chess
 import torch
-from willowchess.config.config import MCTSConfig, ModelConfig
+from willowchess.config import MCTSConfig, ModelConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.mcts.search import MCTS
 from willowchess.model import create_model

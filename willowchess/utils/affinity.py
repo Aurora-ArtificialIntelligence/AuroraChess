@@ -117,10 +117,10 @@ def set_cpu_affinity(
             pinned_cores = sorted(cores)
             logger.info("CPU core affinity set successfully: cores %s", pinned_cores)
         except Exception as e:
-            logger.warning("Failed to set CPU affinity to cores %s: %s", sorted(cores), e)
+            logger.warning("[ERR-DEV-002] CPUAffinityWarning: Failed to set CPU affinity to cores %s: %s", sorted(cores), e)
     else:
         logger.warning(
-            "CPU core affinity (os.sched_setaffinity) is not supported on this platform"
+            "[ERR-DEV-002] CPUAffinityWarning: CPU core affinity (os.sched_setaffinity) is not supported on this platform"
         )
 
     if set_torch_threads and cores:

@@ -8,7 +8,7 @@ from typing import Optional
 
 import torch
 
-from willowchess.config.config import WillowChessConfig
+from willowchess.config import WillowChessConfig
 from willowchess.config.device import get_device_manager
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.model.network import ChessNetwork
@@ -94,7 +94,10 @@ class TrainingPipeline:
         self._running = False
         
         # Try to resume
-        self._try_resume()
+        resumed = self._try_resume()
+        if not resumed:
+            logger.info("Saving initial model checkpoint to models directory.")
+            self._save_checkpoint(promoted=True)
         
     def _try_resume(self) -> bool:
         """Try to resume from latest checkpoint. Returns True if successful."""
@@ -107,7 +110,14 @@ class TrainingPipeline:
         self.generation = state['generation']
         model_state = state.get('model_state_dict', state.get('model_state'))
         if model_state is None:
-            raise KeyError("Checkpoint state dictionary contains neither 'model_state_dict' nor 'model_state'.")
+            from willowchess.errors import CheckpointKeyError
+            raise CheckpointKeyError(
+                message="Checkpoint state dictionary lacks model parameters key.",
+                code="ERR-CKP-004",
+                details="Checkpoint dictionary contains neither 'model_state_dict' nor 'model_state'.",
+                context={"available_keys": list(state.keys())},
+                resolution="Ensure checkpoint was saved by CheckpointManager or contains valid state dict keys.",
+            )
         self.champion_model.load_state_dict(model_state)
         self.challenger_model.load_state_dict(model_state)
         
@@ -142,22 +152,27 @@ class TrainingPipeline:
         signal.signal(signal.SIGINT, self._handle_signal)
         signal.signal(signal.SIGTERM, self._handle_signal)
         
+        start_gen = self.generation
+        target_gen = (start_gen + num_generations - 1) if num_generations is not None else None
+        self._total_generations = target_gen
+        
         logger.info("Starting training loop from generation %d", self.generation)
         self.monitor.start()
         
         try:
             while self._running:
                 self.run_generation()
-                self.generation += 1
-                
-                if num_generations and self.generation > num_generations:
+                if target_gen is not None and self.generation >= target_gen:
+                    self._save_checkpoint()
+                    self.generation += 1
                     break
+                self.generation += 1
         finally:
             self.monitor.stop()
             self.mentor.close()
             
-        # Save final checkpoint if we were running
-        if self._running is False: # we stopped gracefully
+        # Save final checkpoint if we were stopped via signal/graceful shutdown
+        if self._running is False:
             logger.info("Graceful shutdown. Saving final checkpoint.")
             self._save_checkpoint()
 

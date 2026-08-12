@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 from willowchess.model.network import ChessNetwork
 
 

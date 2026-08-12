@@ -4,7 +4,7 @@ import tempfile
 import chess
 import torch
 
-from willowchess.config.config import (
+from willowchess.config import (
     DifficultyConfig,
     MentorConfig,
     ModelConfig,

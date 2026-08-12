@@ -1,17 +1,407 @@
-"""Configuration and device management for WillowChess."""
+"""Configuration and device management for WillowChess.
 
-from willowchess.config.config import (
-    DifficultyConfig,
-    DistributedConfig,
-    EvaluationConfig,
-    MCTSConfig,
-    MentorConfig,
-    ModelConfig,
-    SelfPlayConfig,
-    TrainingConfig,
-    WillowChessConfig,
-)
+All configuration is defined via dataclasses matching `config.yaml`,
+making it serialisable, type-safe, and self-documenting. Configurations
+can be saved to and loaded from YAML/JSON for checkpoint persistence.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import os
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+from typing import Any, Optional
+import yaml
+
 from willowchess.config.device import DeviceManager, get_device_manager
+
+logger = logging.getLogger(__name__)
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG_PATH = ROOT_DIR / "config.yaml"
+
+
+def get_data_dir() -> Path:
+    """Return the default root data directory (~/.local/share/WillowChess or $XDG_DATA_HOME/WillowChess)."""
+    env_dir = os.environ.get("WILLOWCHESS_DATA_DIR") or os.environ.get("XDG_DATA_HOME")
+    if env_dir:
+        return Path(env_dir) / "WillowChess"
+    return Path.home() / ".local" / "share" / "WillowChess"
+
+
+@dataclass
+class ModelConfig:
+    """Neural network architecture configuration."""
+
+    num_blocks: int = 10
+    num_channels: int = 128
+    input_planes: int = 20
+    policy_output_size: int = 4672
+    value_head_hidden: int = 256
+    policy_head_channels: int = 32
+    value_head_channels: int = 1
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Validate model configuration parameters."""
+        from willowchess.errors import ConfigError
+
+        if self.num_blocks <= 0:
+            raise ConfigError(
+                message="Invalid residual blocks count in ModelConfig.",
+                code="ERR-CFG-001",
+                details=f"'num_blocks' must be a positive integer greater than 0, got {self.num_blocks}.",
+                context={"num_blocks": self.num_blocks},
+                resolution="Set 'num_blocks' in model configuration to a positive integer (e.g., 10 or 20).",
+            )
+        if self.num_channels <= 0:
+            raise ConfigError(
+                message="Invalid convolutional channels count in ModelConfig.",
+                code="ERR-CFG-001",
+                details=f"'num_channels' must be a positive integer greater than 0, got {self.num_channels}.",
+                context={"num_channels": self.num_channels},
+                resolution="Set 'num_channels' in model configuration to a positive integer (e.g., 128 or 256).",
+            )
+        if self.input_planes <= 0:
+            raise ConfigError(
+                message="Invalid input planes count in ModelConfig.",
+                code="ERR-CFG-001",
+                details=f"'input_planes' must be a positive integer greater than 0, got {self.input_planes}.",
+                context={"input_planes": self.input_planes},
+                resolution="Set 'input_planes' to 20 for AlphaZero-style board representations.",
+            )
+
+    def estimate_parameters(self) -> int:
+        """Estimate the total number of trainable parameters."""
+        c = self.num_channels
+        inp = self.input_planes
+
+        initial_conv = inp * c * 9 + c * 2
+        per_block = 2 * (c * c * 9) + 2 * (c * 2)
+        residual_tower = self.num_blocks * per_block
+
+        ph_c = self.policy_head_channels
+        policy_head = (c * ph_c * 1 + ph_c * 2 + ph_c * 64 * self.policy_output_size)
+
+        vh_c = self.value_head_channels
+        value_head = (c * vh_c * 1 + vh_c * 2 + vh_c * 64 * self.value_head_hidden + self.value_head_hidden + self.value_head_hidden * 1 + 1)
+
+        return initial_conv + residual_tower + policy_head + value_head
+
+    def estimate_parameters_human(self) -> str:
+        """Return a human-readable parameter count estimate."""
+        count = self.estimate_parameters()
+        if count >= 1_000_000_000:
+            return f"{count / 1_000_000_000:.1f}B"
+        elif count >= 1_000_000:
+            return f"{count / 1_000_000:.1f}M"
+        elif count >= 1_000:
+            return f"{count / 1_000:.1f}K"
+        return str(count)
+
+
+@dataclass
+class MCTSConfig:
+    """Monte Carlo Tree Search configuration."""
+
+    depth: int = 64
+    num_simulations: Optional[int] = 400
+    c_puct: float = 2.0
+    dirichlet_alpha: float = 0.3
+    dirichlet_epsilon: float = 0.25
+    temperature_threshold: int = 30
+    temperature: float = 1.0
+    temperature_final: float = 0.1
+    virtual_loss: int = 3
+    fpu_value: float = -0.5
+    add_noise: bool = True
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Validate MCTS configuration parameters."""
+        from willowchess.errors import ConfigError
+
+        if self.depth <= 0:
+            raise ConfigError(
+                message="Invalid search depth in MCTSConfig.",
+                code="ERR-CFG-002",
+                details=f"'depth' must be a positive integer, got {self.depth}.",
+                context={"depth": self.depth},
+                resolution="Set 'depth' in MCTS configuration to a positive integer (e.g. 15).",
+            )
+        if self.num_simulations is not None and self.num_simulations <= 0:
+            raise ConfigError(
+                message="Invalid simulations count in MCTSConfig.",
+                code="ERR-CFG-002",
+                details=f"'num_simulations' must be positive if specified, got {self.num_simulations}.",
+                context={"num_simulations": self.num_simulations},
+                resolution="Set 'num_simulations' to None or a positive integer (e.g. 400).",
+            )
+        if not (0.0 <= self.dirichlet_epsilon <= 1.0):
+            raise ConfigError(
+                message="Invalid Dirichlet noise ratio in MCTSConfig.",
+                code="ERR-CFG-002",
+                details=f"'dirichlet_epsilon' must be between 0.0 and 1.0 inclusive, got {self.dirichlet_epsilon}.",
+                context={"dirichlet_epsilon": self.dirichlet_epsilon},
+                resolution="Set 'dirichlet_epsilon' to a float between 0.0 and 1.0 (e.g. 0.25).",
+            )
+
+
+@dataclass
+class SelfPlayConfig:
+    """Self-play game generation configuration."""
+
+    max_game_length: int = 512
+    random_position_ratio: float = 0.10
+    random_position_min_moves: int = 8
+    random_position_max_moves: int = 24
+    num_workers: int = field(default_factory=lambda: max(1, os.cpu_count() or 1))
+
+
+@dataclass
+class TrainingConfig:
+    """Training loop configuration."""
+
+    batch_size: int = 256
+    learning_rate: float = 0.001
+    weight_decay: float = 0.0001
+    lr_schedule: str = "cosine"
+    lr_step_milestones: list[int] = field(default_factory=lambda: [100_000, 300_000, 500_000])
+    lr_step_gamma: float = 0.1
+    lr_cosine_t_max: int = 500
+    max_grad_norm: float = 1.0
+    replay_buffer_size: int = 500_000
+    min_buffer_size: int = 5_000
+    games_per_generation: int = 100
+    training_steps_per_generation: int = 200
+    checkpoint_interval: int = 50
+    use_amp: Optional[bool] = True
+    value_loss_weight: float = 1.0
+    policy_loss_weight: float = 1.0
+    cpu_pin: Optional[str] = None
+    verbose: bool = True
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Validate training parameters."""
+        from willowchess.errors import ConfigError
+
+        if self.batch_size <= 0:
+            raise ConfigError(
+                message="Invalid batch size in TrainingConfig.",
+                code="ERR-CFG-003",
+                details=f"'batch_size' must be a positive integer, got {self.batch_size}.",
+                context={"batch_size": self.batch_size},
+                resolution="Set 'batch_size' to a positive integer (e.g. 256 or 512).",
+            )
+        if self.min_buffer_size > self.replay_buffer_size:
+            raise ConfigError(
+                message="Incompatible buffer threshold in TrainingConfig.",
+                code="ERR-CFG-003",
+                details=f"'min_buffer_size' ({self.min_buffer_size}) cannot exceed 'replay_buffer_size' ({self.replay_buffer_size}).",
+                context={"min_buffer_size": self.min_buffer_size, "replay_buffer_size": self.replay_buffer_size},
+                resolution="Ensure 'min_buffer_size' is less than or equal to 'replay_buffer_size'.",
+            )
+
+
+@dataclass
+class EvaluationConfig:
+    """Model evaluation and promotion configuration."""
+
+    num_games: int = 200
+    promotion_threshold: float = 0.55
+    depth_per_move: int = 64
+    simulations_per_move: int = 400
+    stockfish_path: Optional[str] = None
+    stockfish_elo: int = 1500
+    stockfish_time_limit: float = 0.5
+    stockfish_num_games: int = 40
+
+
+@dataclass
+class MentorConfig:
+    """Stockfish mentor training configuration."""
+
+    enabled: bool = True
+    stockfish_path: Optional[str] = None
+    positions_per_generation: int = 100
+    initial_mentor_ratio: float = 0.20
+    final_mentor_ratio: float = 0.02
+    decay_generations: int = 300
+    analysis_depth: int = 20
+    analysis_time_limit: float = 0.5
+    threads: int = field(default_factory=lambda: max(1, os.cpu_count() or 1))
+
+    def get_mentor_ratio(self, generation: int) -> float:
+        """Calculate the current mentor data ratio based on decay schedule."""
+        if not self.enabled:
+            return 0.0
+        if generation >= self.decay_generations:
+            return self.final_mentor_ratio
+        progress = generation / self.decay_generations
+        return self.initial_mentor_ratio - progress * (
+            self.initial_mentor_ratio - self.final_mentor_ratio
+        )
+
+
+@dataclass
+class DifficultyConfig:
+    """Difficulty level configuration for degraded play."""
+
+    skill_level: int = 20
+
+    def __post_init__(self) -> None:
+        self.validate()
+
+    def validate(self) -> None:
+        """Validate difficulty skill level."""
+        from willowchess.errors import ConfigError
+
+        if not (0 <= self.skill_level <= 20):
+            raise ConfigError(
+                message="Invalid skill level in DifficultyConfig.",
+                code="ERR-CFG-005",
+                details=f"'skill_level' must be an integer between 0 and 20, got {self.skill_level}.",
+                context={"skill_level": self.skill_level},
+                resolution="Set 'skill_level' between 0 (beginner/random) and 20 (full strength).",
+            )
+
+    def get_temperature_scale(self) -> float:
+        if self.skill_level >= 20:
+            return 1.0
+        return 1.0 + 4.0 * ((20 - self.skill_level) / 20) ** 1.5
+
+    def get_depth_fraction(self) -> float:
+        if self.skill_level >= 20:
+            return 1.0
+        return 0.1 + 0.9 * (self.skill_level / 20)
+
+    def get_simulation_fraction(self) -> float:
+        return self.get_depth_fraction()
+
+    def get_random_move_probability(self) -> float:
+        if self.skill_level >= 10:
+            return 0.0
+        return 0.2 * ((10 - self.skill_level) / 10) ** 2
+
+
+@dataclass
+class DistributedConfig:
+    """Distributed training configuration."""
+
+    enabled: bool = False
+    backend: str = "nccl"
+    world_size: int = 1
+    rank: int = 0
+    master_addr: str = "localhost"
+    master_port: int = 29500
+
+
+@dataclass
+class WillowChessConfig:
+    """Top-level configuration combining all component configurations."""
+
+    model: ModelConfig = field(default_factory=ModelConfig)
+    mcts: MCTSConfig = field(default_factory=MCTSConfig)
+    self_play: SelfPlayConfig = field(default_factory=SelfPlayConfig)
+    training: TrainingConfig = field(default_factory=TrainingConfig)
+    evaluation: EvaluationConfig = field(default_factory=EvaluationConfig)
+    mentor: MentorConfig = field(default_factory=MentorConfig)
+    difficulty: DifficultyConfig = field(default_factory=DifficultyConfig)
+    distributed: DistributedConfig = field(default_factory=DistributedConfig)
+
+    # Paths
+    checkpoint_dir: str = "models"
+    replay_buffer_dir: str = field(default_factory=lambda: str(get_data_dir() / "replay_buffer"))
+    human_games_dir: str = field(default_factory=lambda: str(get_data_dir() / "human_games"))
+    log_dir: str = "logs"
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialise the entire configuration to a dictionary."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> WillowChessConfig:
+        """Deserialise a configuration from a dictionary."""
+        return cls(
+            model=ModelConfig(**data.get("model", {})),
+            mcts=MCTSConfig(**data.get("mcts", {})),
+            self_play=SelfPlayConfig(**data.get("self_play", {})),
+            training=TrainingConfig(**data.get("training", {})),
+            evaluation=EvaluationConfig(**data.get("evaluation", {})),
+            mentor=MentorConfig(**data.get("mentor", {})),
+            difficulty=DifficultyConfig(**data.get("difficulty", {})),
+            distributed=DistributedConfig(**data.get("distributed", {})),
+            checkpoint_dir=data.get("checkpoint_dir", "models"),
+            replay_buffer_dir=data.get("replay_buffer_dir", str(get_data_dir() / "replay_buffer")),
+            human_games_dir=data.get("human_games_dir", str(get_data_dir() / "human_games")),
+            log_dir=data.get("log_dir", "logs"),
+        )
+
+    def save(self, path: str | Path) -> None:
+        """Save configuration to a YAML or JSON file."""
+        from willowchess.errors import ConfigError
+
+        path = Path(path)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = self.to_dict()
+            with open(path, "w") as f:
+                if path.suffix.lower() == ".json":
+                    json.dump(data, f, indent=2)
+                else:
+                    yaml.safe_dump(data, f, sort_keys=False)
+        except Exception as e:
+            raise ConfigError(
+                message=f"Failed to save configuration to file '{path}'.",
+                code="ERR-CFG-004",
+                details=f"File write operation failed with exception: {e}",
+                context={"path": str(path)},
+                resolution="Check target directory permissions and ensure the path is valid.",
+            ) from e
+
+    @classmethod
+    def load(cls, path: Optional[str | Path] = None) -> WillowChessConfig:
+        """Load configuration from a YAML or JSON file.
+
+        If path is None, defaults to loading root config.yaml.
+        """
+        from willowchess.errors import ConfigError
+
+        target_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
+        if not target_path.exists():
+            if path is not None:
+                logger.warning(
+                    "[ERR-CFG-004] ConfigNotFoundWarning: Configuration file not found at '%s'. Falling back to default configuration.",
+                    target_path,
+                )
+            return cls()
+
+        try:
+            with open(target_path) as f:
+                if target_path.suffix.lower() == ".json":
+                    data = json.load(f) or {}
+                else:
+                    data = yaml.safe_load(f) or {}
+            return cls.from_dict(data)
+        except Exception as e:
+            raise ConfigError(
+                message=f"Failed to parse configuration file '{target_path}'.",
+                code="ERR-CFG-004",
+                details=f"Configuration file parsing encountered an error: {e}",
+                context={"target_path": str(target_path)},
+                resolution="Verify that the configuration file is valid YAML or JSON.",
+            ) from e
+
 
 __all__ = [
     "DifficultyConfig",
@@ -25,4 +415,6 @@ __all__ = [
     "WillowChessConfig",
     "DeviceManager",
     "get_device_manager",
+    "get_data_dir",
+    "DEFAULT_CONFIG_PATH",
 ]

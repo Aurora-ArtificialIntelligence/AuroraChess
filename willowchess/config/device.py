@@ -77,7 +77,7 @@ class DeviceManager:
                     self._device = torch.device(device_override)
                 else:
                     logger.warning(
-                        "Requested GPU device '%s', but PyTorch CUDA/GPU support is not available in this environment. Falling back to CPU.",
+                        "[ERR-DEV-001] DeviceAllocationWarning: Requested GPU device '%s', but PyTorch CUDA/GPU support is not available in this environment. Falling back to CPU execution.",
                         device_override,
                     )
                     self._device = torch.device("cpu")
@@ -288,6 +288,9 @@ class DeviceManager:
         """Apply device-specific configuration."""
         if self._device.type == "cpu":
             self.optimise_for_inference()
+        elif self._device.type == "cuda":
+            if torch.cuda.is_available():
+                torch.backends.cudnn.benchmark = True
 
     def __repr__(self) -> str:
         return (

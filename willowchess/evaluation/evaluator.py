@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import logging
 import math
+import random
 from dataclasses import dataclass
 from typing import Any, Optional
 
 import chess
 import torch
 
-from willowchess.config.config import EvaluationConfig, MCTSConfig
+from willowchess.config import EvaluationConfig, MCTSConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.environment.positions import RandomPositionGenerator
 from willowchess.mcts.search import MCTS
 from willowchess.model.network import ChessNetwork
 
@@ -38,20 +40,15 @@ class MatchResult:
         """Calculate the win rate (draws count as 0.5)."""
         return (self.wins + 0.5 * self.draws) / max(1, self.total_games)
 
-    def __str__(self) -> str:
+    def __repr__(self) -> str:
         return (
             f"MatchResult(W={self.wins} D={self.draws} L={self.losses}, "
-            f"win_rate={self.win_rate:.1%}, avg_length={self.avg_game_length:.0f})"
+            f"win_rate={self.win_rate * 100:.1f}%, avg_len={self.avg_game_length:.1f})"
         )
 
 
 class ModelEvaluator:
-    """Evaluates neural networks by playing them against each other.
-
-    Uses MCTS to determine moves for each network during evaluation
-    games. Both sides play with greedy selection (no Dirichlet noise,
-    low temperature) to measure pure playing strength.
-    """
+    """Evaluates neural networks against each other in head-to-head matches."""
 
     def __init__(
         self,
@@ -60,23 +57,24 @@ class ModelEvaluator:
         move_encoder: MoveEncoder,
         device: torch.device,
     ):
-        """Initialise the model evaluator.
+        """Initialise the evaluator.
 
         Args:
-            config: Configuration for evaluation.
-            board_encoder: Encoder for converting boards to tensors.
-            move_encoder: Encoder for converting moves to/from indices.
-            device: The device to run evaluations on.
+            config: Evaluation configuration.
+            board_encoder: Board encoder instance.
+            move_encoder: Move encoder instance.
+            device: Compute device.
         """
         self.config = config
         self.board_encoder = board_encoder
         self.move_encoder = move_encoder
         self.device = device
+        self.random_pos_gen = RandomPositionGenerator()
 
-        # MCTS config for evaluation: greedy, no noise
+        # Custom MCTS config for evaluation (more deterministic search)
         self._eval_mcts_config = MCTSConfig(
-            depth=getattr(config, 'depth_per_move', 15),
-            num_simulations=config.simulations_per_move,
+            depth=getattr(config, "depth_per_move", getattr(config, "depth", 64)),
+            num_simulations=getattr(config, "simulations_per_move", getattr(config, "simulations", 400)),
             c_puct=2.5,
             dirichlet_alpha=0.3,
             dirichlet_epsilon=0.0,  # No noise during evaluation
@@ -138,8 +136,11 @@ class ModelEvaluator:
                 white_mcts = champion_mcts
                 black_mcts = challenger_mcts
 
+            # Introduce opening variations for games after initial baseline match
+            opening_rand_moves = (game_idx // 2) % 5 * 2
+
             result_for_white, num_moves = self.play_single_game(
-                white_mcts, black_mcts
+                white_mcts, black_mcts, opening_random_moves=opening_rand_moves
             )
 
             total_moves += num_moves
@@ -157,9 +158,7 @@ class ModelEvaluator:
                 games_to_play,
                 "challenger win"
                 if (result_for_white == 1.0) == challenger_is_white
-                else "champion win"
-                if (result_for_white == 0.0) == challenger_is_white
-                else "draw",
+                else ("champion win" if (result_for_white == 0.0) == challenger_is_white else "draw"),
                 num_moves,
             )
 
@@ -186,22 +185,35 @@ class ModelEvaluator:
         self,
         white_mcts: MCTS,
         black_mcts: MCTS,
+        starting_board: Optional[chess.Board] = None,
+        opening_random_moves: int = 0,
     ) -> tuple[float, int]:
         """Play one game using MCTS for both sides.
-
-        Both models use MCTS with greedy selection (no Dirichlet noise).
 
         Args:
             white_mcts: MCTS instance for White.
             black_mcts: MCTS instance for Black.
+            starting_board: Optional starting board position.
+            opening_random_moves: Optional random opening moves for game diversity.
 
         Returns:
             A tuple of (result_for_white, num_moves).
             result_for_white is 1.0 for White win, 0.0 for Black win, 0.5 for draw.
         """
-        board = chess.Board()
+        board = starting_board.copy() if starting_board is not None else chess.Board()
         num_moves = 0
         max_moves = 512
+
+        # Play random opening moves for diversity if requested
+        for _ in range(opening_random_moves):
+            if board.is_game_over(claim_draw=True) or num_moves >= max_moves:
+                break
+            legal_moves = list(board.legal_moves)
+            if not legal_moves:
+                break
+            move = random.choice(legal_moves)
+            board.push(move)
+            num_moves += 1
 
         while not board.is_game_over(claim_draw=True) and num_moves < max_moves:
             # Select the appropriate MCTS engine

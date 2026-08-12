@@ -2,7 +2,7 @@
 
 import pytest
 import torch
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 from willowchess.model import create_model
 from willowchess.model.network import ChessNetwork
 from willowchess.model.utils import count_parameters, model_summary

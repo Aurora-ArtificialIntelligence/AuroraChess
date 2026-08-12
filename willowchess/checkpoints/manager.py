@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 import willowchess
 
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 
 
 class CheckpointManager:
@@ -102,7 +102,14 @@ class CheckpointManager:
         except Exception as e:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
-            raise RuntimeError(f"Failed to save checkpoint: {e}")
+            from willowchess.errors import CheckpointError
+            raise CheckpointError(
+                message=f"Failed to save model checkpoint for generation {generation}.",
+                code="ERR-CKP-001",
+                details=f"Checkpoint serialization or file replacement failed with error: {e}",
+                context={"generation": generation, "target_path": str(final_path), "temp_path": str(temp_path)},
+                resolution="Check target directory write permissions and ensure sufficient disk space is available.",
+            ) from e
             
         # Update metadata
         self._metadata["latest_generation"] = generation
@@ -129,7 +136,27 @@ class CheckpointManager:
         Returns:
             The loaded checkpoint data.
         """
-        return torch.load(path, map_location='cpu', weights_only=False)
+        path = Path(path)
+        if not path.exists():
+            from willowchess.errors import CheckpointNotFoundError
+            raise CheckpointNotFoundError(
+                message=f"Checkpoint file not found at path '{path}'.",
+                code="ERR-CKP-002",
+                details=f"File '{path}' does not exist on disk.",
+                context={"path": str(path)},
+                resolution="Verify that the checkpoint file path exists and generation number is valid.",
+            )
+        try:
+            return torch.load(path, map_location='cpu', weights_only=False)
+        except Exception as e:
+            from willowchess.errors import CheckpointError
+            raise CheckpointError(
+                message=f"Failed to load checkpoint file '{path}'.",
+                code="ERR-CKP-003",
+                details=f"PyTorch load failed with exception: {e}",
+                context={"path": str(path)},
+                resolution="Verify checkpoint file integrity or replace with a previous valid generation checkpoint.",
+            ) from e
     
     def load_latest(self) -> Optional[dict[str, Any]]:
         """Find and load the most recent checkpoint.
@@ -179,7 +206,14 @@ class CheckpointManager:
         """
         target_path = self.get_checkpoint_path(generation)
         if not target_path.exists():
-            raise FileNotFoundError(f"Checkpoint for generation {generation} not found.")
+            from willowchess.errors import CheckpointNotFoundError
+            raise CheckpointNotFoundError(
+                message=f"Cannot promote model generation {generation}: checkpoint file not found.",
+                code="ERR-CKP-002",
+                details=f"Expected checkpoint file '{target_path}' does not exist on disk.",
+                context={"generation": generation, "target_path": str(target_path)},
+                resolution="Verify generation number exists before calling promote().",
+            )
             
         best_path = self._dir / "best.pt"
         
@@ -188,9 +222,19 @@ class CheckpointManager:
         if temp_link_path.exists():
             temp_link_path.unlink()
             
-        # Use relative path for symlink
-        os.symlink(target_path.name, temp_link_path)
-        os.replace(temp_link_path, best_path)
+        try:
+            # Use relative path for symlink
+            os.symlink(target_path.name, temp_link_path)
+            os.replace(temp_link_path, best_path)
+        except Exception as e:
+            from willowchess.errors import CheckpointError
+            raise CheckpointError(
+                message=f"Failed to create atomic best.pt symlink for generation {generation}.",
+                code="ERR-CKP-005",
+                details=f"Symlink operation failed: {e}",
+                context={"generation": generation, "target_name": target_path.name},
+                resolution="Ensure current filesystem supports symlinks and process has sufficient privileges.",
+            ) from e
         
         self._metadata["best_generation"] = generation
         for entry in self._metadata.get("lineage", []):

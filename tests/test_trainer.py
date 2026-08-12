@@ -4,7 +4,7 @@ import chess
 import chess.pgn
 import io
 import torch
-from willowchess.config.config import ModelConfig, TrainingConfig
+from willowchess.config import ModelConfig, TrainingConfig
 from willowchess.config.device import DeviceManager
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.model import create_model

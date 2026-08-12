@@ -1,7 +1,7 @@
 """Unit tests for WillowChess inference engine and UCI protocol."""
 
 import chess
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 from willowchess.inference.engine import InferenceEngine, PositionEvaluation
 from willowchess.inference.uci import UCIEngine
 from willowchess.model import create_model
@@ -43,3 +43,11 @@ def test_uci_options():
     assert uci.options["SkillLevel"].value == 20
     assert "Threads" in uci.options
     assert uci.options["Threads"].value == max(1, os.cpu_count() or 1)
+
+
+def test_inference_engine_missing_model_file():
+    engine = InferenceEngine(model_path="non_existent_model_file.pt", device="cpu", skill_level=10)
+    assert engine is not None
+    board = chess.Board()
+    eval_result = engine.evaluate_board(board)
+    assert isinstance(eval_result, PositionEvaluation)

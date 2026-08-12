@@ -9,7 +9,7 @@ import torch
 from willowchess.cli.display import BoardDisplay
 from willowchess.cli.gui import TerminalChessGUI
 from willowchess.cli.main import main
-from willowchess.config.config import ModelConfig, MCTSConfig
+from willowchess.config import ModelConfig, MCTSConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.inference.engine import InferenceEngine
 from willowchess.mcts.node import MCTSNode

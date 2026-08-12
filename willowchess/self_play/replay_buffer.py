@@ -46,6 +46,15 @@ class ReplayBuffer:
             Tuple of (boards, policies, values) tensors.
         """
         size = len(self._buffer)
+        if size == 0:
+            from willowchess.errors import ReplayBufferError
+            raise ReplayBufferError(
+                message="Cannot sample mini-batch from an empty replay buffer.",
+                code="ERR-BUF-002",
+                details="ReplayBuffer size is 0. Training cannot proceed without self-play samples.",
+                context={"buffer_size": 0, "min_buffer_size": self._min_buffer_size},
+                resolution="Generate self-play games to populate the buffer before calling sample().",
+            )
         actual_batch_size = min(batch_size, size)
         
         if self._is_dirty or self._flat_boards is None:
@@ -102,7 +111,7 @@ class ReplayBuffer:
             self._is_dirty = True
             return True
         except Exception as e:
-            logger.error("Failed to load replay buffer from %s: %s", load_path, e)
+            logger.error("[ERR-BUF-001] ReplayBufferLoadError: Failed to load replay buffer from %s: %s", load_path, e)
             return False
             
     @property

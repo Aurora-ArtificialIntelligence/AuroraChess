@@ -4,7 +4,7 @@ from typing import Optional, Any
 import torch
 import torch.nn.functional as F
 
-from willowchess.config.config import TrainingConfig
+from willowchess.config import TrainingConfig
 from willowchess.model.network import ChessNetwork
 from willowchess.config.device import DeviceManager
 from willowchess.self_play.replay_buffer import ReplayBuffer

@@ -3,7 +3,7 @@
 import tempfile
 import torch
 from willowchess.checkpoints.manager import CheckpointManager
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 from willowchess.model import create_model
 
 

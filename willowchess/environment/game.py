@@ -37,7 +37,7 @@ class GameState:
         """
         if self.moves_played >= self.max_length:
             return True
-        return self.board.is_game_over()
+        return self.board.is_game_over(claim_draw=True)
 
     def get_result(self, perspective: chess.Color) -> float:
         """
@@ -49,7 +49,7 @@ class GameState:
         if self.moves_played >= self.max_length and not self.board.is_checkmate():
             return 0.0
             
-        outcome = self.board.outcome()
+        outcome = self.board.outcome(claim_draw=True)
         if outcome is None:
             return 0.0
             
@@ -70,7 +70,7 @@ class GameState:
         if self.moves_played >= self.max_length and not self.board.is_checkmate():
             return "1/2-1/2"
             
-        outcome = self.board.outcome()
+        outcome = self.board.outcome(claim_draw=True)
         if outcome is None:
             return "*"
         if outcome.winner == chess.WHITE:

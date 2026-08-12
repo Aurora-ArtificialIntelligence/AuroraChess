@@ -26,15 +26,30 @@ def load_engine(model_path: str, device: str, difficulty: int = 20, depth: int =
     try:
         from willowchess.inference.engine import InferenceEngine
         if not Path(model_path).exists() and model_path != "mock":
-            print(f"Warning: Model file not found at {model_path}.")
+            print(f"[ERR-INF-001] InferenceWarning: Model file not found at {model_path}.")
             print("Running with untrained weights if initialisation continues.")
         
         return InferenceEngine(model_path=model_path, device=device, skill_level=difficulty, depth=depth)
-    except ImportError:
-        print("Error: Could not import InferenceEngine. Ensure willowchess is installed correctly.")
+    except ImportError as e:
+        from willowchess.errors import CLIError
+        err = CLIError(
+            message="Could not import WillowChess InferenceEngine.",
+            code="ERR-CLI-001",
+            details=f"Import failed with exception: {e}",
+            resolution="Ensure willowchess package is installed in your python environment.",
+        )
+        print(err)
         sys.exit(1)
     except Exception as e:
-        print(f"Error initialising engine: {e}")
+        from willowchess.errors import InferenceError
+        err = InferenceError(
+            message=f"Error initialising inference engine from model path '{model_path}'.",
+            code="ERR-INF-001",
+            details=f"Initialization encountered exception: {e}",
+            context={"model_path": model_path, "device": device, "difficulty": difficulty},
+            resolution="Verify model file path and availability of requested compute device.",
+        )
+        print(err)
         sys.exit(1)
 
 
@@ -43,9 +58,9 @@ def handle_train(args: argparse.Namespace) -> None:
     print("Starting WillowChess training pipeline...")
     try:
         from willowchess.training.pipeline import TrainingPipeline
-        from willowchess.config.config import WillowChessConfig
+        from willowchess.config import WillowChessConfig
         
-        config = WillowChessConfig.load(args.config) if args.config else WillowChessConfig()
+        config = WillowChessConfig.load(args.config)
         verbose = not getattr(args, "quiet", False)
         
         pipeline = TrainingPipeline(
@@ -116,7 +131,7 @@ def handle_evaluate(args: argparse.Namespace) -> None:
     print(f"Evaluating {args.model1} vs {args.model2} over {args.games} games...")
     try:
         import torch
-        from willowchess.config.config import EvaluationConfig, ModelConfig
+        from willowchess.config import EvaluationConfig, ModelConfig
         from willowchess.config.device import get_device_manager
         from willowchess.environment.board import BoardEncoder, MoveEncoder
         from willowchess.evaluation.evaluator import ModelEvaluator
@@ -305,8 +320,8 @@ def main() -> None:
         help=(
             "Path to custom configuration file overriding default engine settings.\n"
             "  - What it does: Overrides network architecture, MCTS parameters, learning rates.\n"
-            "  - Accepted values: Path to a valid JSON or YAML file (e.g., config.json).\n"
-            "  - Default: None (uses built-in WillowChessConfig defaults)."
+            "  - Accepted values: Path to a valid JSON or YAML file (e.g., config.yaml).\n"
+            "  - Default: None (defaults to config.yaml at project root if present)."
         )
     )
     train_parser.add_argument(

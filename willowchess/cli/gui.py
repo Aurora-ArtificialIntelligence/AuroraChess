@@ -9,7 +9,7 @@ import chess.pgn
 from datetime import datetime
 
 from willowchess.cli.display import BoardDisplay
-from willowchess.config.config import get_data_dir
+from willowchess.config import get_data_dir
 
 
 class TerminalChessGUI:
@@ -231,7 +231,7 @@ class TerminalChessGUI:
                 from willowchess.training.human_games import HumanGameProcessor
                 from willowchess.training.trainer import Trainer
                 from willowchess.config.device import get_device_manager
-                from willowchess.config.config import TrainingConfig
+                from willowchess.config import TrainingConfig
                 
                 print("Processing game and training neural network...")
                 processor = HumanGameProcessor(self.engine.board_enc, self.engine.move_enc)

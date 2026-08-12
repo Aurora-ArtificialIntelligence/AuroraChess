@@ -15,7 +15,7 @@ from typing import Dict, Any
 import chess
 import torch
 
-from willowchess.config.config import MCTSConfig, ModelConfig
+from willowchess.config import MCTSConfig, ModelConfig
 from willowchess.config.device import get_device_manager
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.mcts.search import MCTS

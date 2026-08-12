@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from willowchess.config.config import ModelConfig
+from willowchess.config import ModelConfig
 
 
 class ResidualBlock(nn.Module):
@@ -121,6 +121,19 @@ class ChessNetwork(nn.Module):
             policy_logits shape: (batch, policy_output_size).
             value shape: (batch,).
         """
+        if x.ndim != 4 or x.shape[1] != self.config.input_planes or x.shape[2:] != (8, 8):
+            from willowchess.errors import ModelError
+            raise ModelError(
+                message="Invalid input tensor shape passed to ChessNetwork.",
+                code="ERR-MDL-001",
+                details=(
+                    f"Expected tensor shape (batch, {self.config.input_planes}, 8, 8), "
+                    f"but received shape {tuple(x.shape)}."
+                ),
+                context={"expected_shape": f"(*, {self.config.input_planes}, 8, 8)", "actual_shape": tuple(x.shape)},
+                resolution="Encode positions using BoardEncoder to obtain (20, 8, 8) tensors.",
+            )
+
         out = F.relu(self.bn_initial(self.conv_initial(x)), inplace=True)
         out = self.residual_tower(out)
             

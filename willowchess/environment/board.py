@@ -203,21 +203,31 @@ class MoveEncoder:
                 # Queen-type sliding move (includes queen promotions as 1-step forward/diagonal)
                 dist = max(abs(dx), abs(dy))
                 if dist == 0:
-                    raise ValueError(
-                        f"Cannot encode null move {move} (dx=0, dy=0)"
+                    from willowchess.errors import BoardEnvironmentError
+                    raise BoardEnvironmentError(
+                        message=f"Cannot encode null move {move}.",
+                        code="ERR-ENV-001",
+                        details=f"The move {move} has zero displacement (dx=0, dy=0).",
+                        context={"move": str(move), "dx": dx, "dy": dy},
+                        resolution="Provide a valid chess move with non-zero distance.",
                     )
                 step_x = dx // dist
                 step_y = dy // dist
                 dir_idx = self._direction_to_idx.get((step_x, step_y))
                 if dir_idx is None:
-                    raise ValueError(
-                        f"Cannot encode move {move}: invalid direction ({step_x}, {step_y})"
+                    from willowchess.errors import BoardEnvironmentError
+                    raise BoardEnvironmentError(
+                        message=f"Cannot encode move {move} with invalid direction vector.",
+                        code="ERR-ENV-001",
+                        details=f"Direction vector ({step_x}, {step_y}) is not a recognized queen/sliding direction.",
+                        context={"move": str(move), "step_x": step_x, "step_y": step_y},
+                        resolution="Verify move geometry follows valid chess sliding or jump paths.",
                     )
                 move_type = dir_idx * 7 + (dist - 1)
 
         index = from_sq_idx * 73 + move_type
         assert 0 <= index < self.POLICY_SIZE, (
-            f"Move {move} produced out-of-range index {index} "
+            f"[ERR-ENV-001] Move {move} produced out-of-range policy index {index} "
             f"(from_sq_idx={from_sq_idx}, move_type={move_type})"
         )
         return index
@@ -233,7 +243,14 @@ class MoveEncoder:
         and converted back to absolute board coordinates.
         """
         if not 0 <= index < self.POLICY_SIZE:
-            raise ValueError(f"Policy index {index} out of range [0, {self.POLICY_SIZE})")
+            from willowchess.errors import BoardEnvironmentError
+            raise BoardEnvironmentError(
+                message=f"Policy index {index} is out of range.",
+                code="ERR-ENV-002",
+                details=f"Expected policy index in range [0, {self.POLICY_SIZE}), but received {index}.",
+                context={"index": index, "max_size": self.POLICY_SIZE},
+                resolution="Ensure index is produced by standard 4672-dimensional policy output tensor.",
+            )
 
         turn = board.turn
 

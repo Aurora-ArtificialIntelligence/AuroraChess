@@ -2,12 +2,13 @@ import logging
 import random
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional, Dict, List, Tuple
 
 import chess
 import torch
 
-from willowchess.config.config import ModelConfig, DifficultyConfig, MCTSConfig
+from willowchess.config import ModelConfig, DifficultyConfig, MCTSConfig
 from willowchess.config.device import DeviceManager
 from willowchess.model.network import ChessNetwork
 from willowchess.environment.board import BoardEncoder, MoveEncoder
@@ -173,7 +174,17 @@ class InferenceEngine:
     @torch.inference_mode()
     def evaluate_position(self, fen: str) -> PositionEvaluation:
         """Evaluate a position given as a FEN string."""
-        board = chess.Board(fen)
+        try:
+            board = chess.Board(fen)
+        except ValueError as e:
+            from willowchess.errors import BoardEnvironmentError
+            raise BoardEnvironmentError(
+                message=f"Invalid FEN position string provided: '{fen}'.",
+                code="ERR-ENV-003",
+                details=f"chess.Board failed to parse FEN string with exception: {e}",
+                context={"fen": fen},
+                resolution="Ensure FEN string conforms to standard Forsyth-Edwards Notation.",
+            ) from e
         return self.evaluate_board(board)
 
     @torch.inference_mode()

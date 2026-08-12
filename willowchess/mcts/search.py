@@ -5,7 +5,7 @@ import chess
 import torch
 import torch.nn.functional as F
 
-from willowchess.config.config import MCTSConfig
+from willowchess.config import MCTSConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 # The exact name for the network might be ChessNetwork or we just use nn.Module
 import torch.nn as nn
@@ -42,12 +42,26 @@ class MCTS:
     @torch.inference_mode()
     def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float]:
         """Evaluate a board position using the neural network."""
+        if self.network is None:
+            from willowchess.errors import MCTSError
+            raise MCTSError(
+                message="MCTS search initiated without a valid neural network model.",
+                code="ERR-MCT-001",
+                details="self.network is None. A ChessNetwork model must be attached to MCTS before running search.",
+                context={"board_fen": board.fen()},
+                resolution="Assign a valid ChessNetwork instance to MCTS.network prior to running search.",
+            )
+
         board_tensor = self.board_encoder.encode(board)
         if self._board_buffer is None:
             self._board_buffer = torch.empty((1, *board_tensor.shape), device=self.device)
         self._board_buffer[0].copy_(board_tensor)
         
-        logits, value_tensor = self.network(self._board_buffer)
+        if self.device.type == 'cuda':
+            with torch.amp.autocast(device_type='cuda'):
+                logits, value_tensor = self.network(self._board_buffer)
+        else:
+            logits, value_tensor = self.network(self._board_buffer)
         
         # Apply legal move mask
         mask = self.move_encoder.get_legal_move_mask(board).to(self.device, non_blocking=True)
@@ -85,6 +99,16 @@ class MCTS:
             
         alpha = getattr(self.config, 'dirichlet_alpha', 0.3)
         epsilon = getattr(self.config, 'dirichlet_epsilon', 0.25)
+
+        if alpha <= 0 or not (0.0 <= epsilon <= 1.0):
+            from willowchess.errors import MCTSError
+            raise MCTSError(
+                message="Invalid Dirichlet noise parameters configured for MCTS.",
+                code="ERR-MCT-003",
+                details=f"Alpha must be > 0 (got {alpha}) and epsilon must be in [0.0, 1.0] (got {epsilon}).",
+                context={"alpha": alpha, "epsilon": epsilon},
+                resolution="Set dirichlet_alpha > 0 and 0.0 <= dirichlet_epsilon <= 1.0 in MCTSConfig.",
+            )
         
         # Generate noise using Gamma directly for speed
         noise = torch.distributions.Dirichlet(torch.full((num_children,), alpha)).sample().tolist()
@@ -129,7 +153,7 @@ class MCTS:
         self.last_root_node = root
         
         # Check if already terminal before starting
-        if board.is_game_over():
+        if board.is_game_over(claim_draw=True):
             return {}
             
         # Evaluate root position
@@ -152,13 +176,11 @@ class MCTS:
         current_max_depth = root.depth
         scratch_board = board.copy()
         
-        # Continuous search loop until target depth or simulation limit is reached
+        # Continuous search loop until target simulation count is reached
         while True:
             if max_sims is not None and sim_i >= max_sims:
                 break
             if sim_i >= max_sim_cap:
-                break
-            if current_max_depth >= target_depth:
                 break
 
             sim_i += 1
@@ -166,8 +188,10 @@ class MCTS:
             search_path = [node]
             moves_pushed = 0
             
-            # SELECT: traverse tree using PUCT
+            # SELECT: traverse tree using PUCT up to target_depth
             while node.is_expanded() and not node.is_terminal:
+                if node.depth >= target_depth:
+                    break
                 move, node = node.select_child(self.config.c_puct, self.config.fpu_value)
                 scratch_board.push(move)
                 moves_pushed += 1
@@ -180,7 +204,7 @@ class MCTS:
                 value = node.terminal_value
             else:
                 # Check if game is over
-                if scratch_board.is_game_over():
+                if scratch_board.is_game_over(claim_draw=True):
                     value = self._get_terminal_value(scratch_board)
                     node.is_terminal = True
                     node.terminal_value = value
@@ -195,7 +219,7 @@ class MCTS:
             for _ in range(moves_pushed):
                 scratch_board.pop()
             
-            if callback and (sim_i % 25 == 0 or current_max_depth >= target_depth):
+            if callback and (sim_i % 25 == 0 or sim_i >= max_sim_cap):
                 callback(board, root, current_max_depth, target_depth, self.last_root_value)
         
         # Final callback trigger

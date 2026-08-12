@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from willowchess.config.config import WillowChessConfig, get_data_dir
+from willowchess.config import WillowChessConfig, get_data_dir
 
 
 def test_get_data_dir_default():
@@ -49,3 +49,48 @@ def test_willowchess_config_threads_default():
     expected_threads = max(1, os.cpu_count() or 1)
     assert config.self_play.num_workers == expected_threads
     assert config.mentor.threads == expected_threads
+
+
+def test_root_config_yaml_load():
+    """Test loading configuration from the root config.yaml file."""
+    config = WillowChessConfig.load()
+    assert isinstance(config, WillowChessConfig)
+    assert config.model.num_blocks == 10
+    assert config.model.num_channels == 128
+
+
+def test_yaml_save_and_load(tmp_path):
+    """Test saving to and loading from a custom YAML file."""
+    config = WillowChessConfig()
+    config.model.num_blocks = 12
+    config.training.batch_size = 256
+    
+    yaml_path = tmp_path / "custom_config.yaml"
+    config.save(yaml_path)
+    assert yaml_path.exists()
+    
+    loaded_config = WillowChessConfig.load(yaml_path)
+    assert loaded_config.model.num_blocks == 12
+    assert loaded_config.training.batch_size == 256
+
+
+def test_json_save_and_load(tmp_path):
+    """Test saving to and loading from a custom JSON file."""
+    config = WillowChessConfig()
+    config.model.num_blocks = 8
+    
+    json_path = tmp_path / "custom_config.json"
+    config.save(json_path)
+    assert json_path.exists()
+    
+    loaded_config = WillowChessConfig.load(json_path)
+    assert loaded_config.model.num_blocks == 8
+
+
+def test_load_nonexistent_file(tmp_path):
+    """Test loading a non-existent file falls back to default WillowChessConfig."""
+    missing_path = tmp_path / "nonexistent.yaml"
+    config = WillowChessConfig.load(missing_path)
+    assert isinstance(config, WillowChessConfig)
+    assert config.model.num_blocks == 10
+

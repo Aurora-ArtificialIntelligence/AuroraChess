@@ -2,7 +2,7 @@
 
 import tempfile
 import torch
-from willowchess.config.config import MCTSConfig, ModelConfig, SelfPlayConfig
+from willowchess.config import MCTSConfig, ModelConfig, SelfPlayConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.model import create_model
 from willowchess.self_play.replay_buffer import ReplayBuffer
@@ -13,7 +13,7 @@ def test_self_play_worker_game_generation():
     model_config = ModelConfig(num_blocks=2, num_channels=32)
     model = create_model(model_config)
     mcts_config = MCTSConfig(num_simulations=10)
-    self_play_config = SelfPlayConfig(max_game_length=15, resignation_threshold=-0.99)
+    self_play_config = SelfPlayConfig(max_game_length=15)
     board_encoder = BoardEncoder()
     move_encoder = MoveEncoder()
 

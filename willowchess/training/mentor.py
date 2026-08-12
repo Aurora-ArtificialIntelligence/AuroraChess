@@ -9,7 +9,7 @@ import chess
 import chess.engine
 import torch
 
-from willowchess.config.config import MentorConfig
+from willowchess.config import MentorConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.model.network import ChessNetwork
 from willowchess.self_play.worker import TrainingSample
@@ -54,7 +54,7 @@ class StockfishMentor:
             if found_path:
                 stockfish_path = found_path
             else:
-                logger.warning("Stockfish binary not found. Mentor will be disabled.")
+                logger.warning("[ERR-TRN-002] StockfishMentorError: Stockfish binary not found. Mentor will be disabled.")
                 return None
                 
         try:
@@ -66,7 +66,7 @@ class StockfishMentor:
             logger.info("Successfully initialised Stockfish mentor at %s", stockfish_path)
             return engine
         except Exception as e:
-            logger.warning("Failed to start Stockfish: %s. Mentor will be disabled.", e)
+            logger.warning("[ERR-TRN-002] StockfishMentorError: Failed to start Stockfish at %s: %s. Mentor will be disabled.", stockfish_path, e)
             return None
     
     def generate_training_data(
