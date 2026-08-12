@@ -17,14 +17,15 @@ def setup_logging() -> None:
 		format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 	)
 
-def load_engine(model_path: str, device: str, difficulty: int = 20, depth: int = 15) -> Any:
+def load_engine(model_path: str, device: str, difficulty: int = 20, depth: int = 15,
+				variant: str = "standard") -> Any:
 	"""Lazy load the InferenceEngine to keep CLI startup fast."""
 	try:
 		from willowchess.inference.engine import InferenceEngine
 		if not Path(model_path).exists() and model_path != "mock":
 			print(f"[ERR-INF-001] InferenceWarning: Model file not found at {model_path}.")
 			print("Running with untrained weights if initialisation continues.")
-		return InferenceEngine(model_path=model_path, device=device, skill_level=difficulty, depth=depth)
+		return InferenceEngine(model_path=model_path, device=device, skill_level=difficulty, depth=depth, variant=variant)
 	except ImportError as e:
 		from willowchess.errors import CLIError
 		err = CLIError(
@@ -52,16 +53,25 @@ def handle_train(args: argparse.Namespace) -> None:
 	print("Starting WillowChess training pipeline...")
 	try:
 		from willowchess.training.pipeline import TrainingPipeline
+		from willowchess.training.pipeline import AllVariantTrainingPipeline
 		from willowchess.config import WillowChessConfig
 		config = WillowChessConfig.load(args.config)
 		verbose = not getattr(args, "quiet", False)
-		pipeline = TrainingPipeline(
-			config=config,
-			checkpoint_dir=args.checkpoint_dir,
-			device=args.device,
-			cpu_pin=args.cpu_pin,
-			verbose=verbose,
-		)
+		if args.variant == "all":
+			if args.games_folder:
+				print("[ERR-CLI-002] --games-folder is only valid for one custom model, not --variant all.")
+				return
+			pipeline = AllVariantTrainingPipeline(config, args.checkpoint_dir, args.device, args.cpu_pin, verbose)
+		else:
+			pipeline = TrainingPipeline(
+				config=config,
+				checkpoint_dir=args.checkpoint_dir,
+				device=args.device,
+				cpu_pin=args.cpu_pin,
+				verbose=verbose,
+				variant=args.variant,
+				games_folder=args.games_folder,
+			)
 		pipeline.run(num_generations=args.generations)
 	except ImportError as e:
 		print(f"Error: Training modules not available ({e}).")
@@ -71,10 +81,12 @@ def handle_train(args: argparse.Namespace) -> None:
 
 def handle_play(args: argparse.Namespace) -> None:
 	"""Handle the 'play' command."""
-	engine = load_engine(args.model, args.device, args.difficulty, depth=getattr(args, 'depth', 15))
+	from willowchess.variants import ModelStore
+	model_path = args.model or str(ModelStore().resolve(args.variant).best_checkpoint)
+	engine = load_engine(model_path, args.device, args.difficulty, depth=getattr(args, 'depth', 15), variant=args.variant)
 	display = BoardDisplay()
 	verbose = getattr(args, 'verbose', False)
-	gui = TerminalChessGUI(engine, display, verbose=verbose)
+	gui = TerminalChessGUI(engine, display, verbose=verbose, variant=args.variant)
 	player_colour = chess.WHITE if args.colour.lower() == 'white' else chess.BLACK
 	try:
 		gui.play(player_colour=player_colour, difficulty=args.difficulty, verbose=verbose)
@@ -305,13 +317,37 @@ def main() -> None:
 	train_parser.add_argument(
 		'--checkpoint-dir',
 		type=str,
-		default='models',
+		default=None,
 		metavar='PATH',
 		help=(
 			"Directory path where model checkpoints and logs are written.\n"
 			"  - What it does: Saves gen_X.pt, best.pt, latest.pt and training stats.\n"
 			"  - Accepted values: Path to existing or new directory (e.g., models, checkpoints/exp1).\n"
 			"  - Default: \"models\""
+		)
+	)
+	train_parser.add_argument(
+		'--variant',
+		type=str,
+		default='standard',
+		metavar='NAME',
+		help=(
+			"Built-in fairy variant, registered alias, custom model, or 'all'.\n"
+			"  - What it does: Selects the model directory and game rules used for training.\n"
+			"  - Accepted values: standard, chess960, antichess, atomic, crazyhouse, three-check, king-of-the-hill, racing-kings, all, or an existing custom model.\n"
+			"  - Default: \"standard\""
+		)
+	)
+	train_parser.add_argument(
+		'--games-folder',
+		type=str,
+		default=None,
+		metavar='PATH',
+		help=(
+			"Folder containing completed PGN games for a custom model.\n"
+			"  - What it does: Supplies supervised training data instead of self-play for custom models.\n"
+			"  - Accepted values: Directory containing one or more .pgn files.\n"
+			"  - Default: None (required for custom model training)."
 		)
 	)
 	train_parser.add_argument(
@@ -380,13 +416,25 @@ def main() -> None:
 	play_parser.add_argument(
 		'--model',
 		type=str,
-		default='models/best.pt',
+		default=None,
 		metavar='PATH',
 		help=(
 			"Path to neural network model checkpoint.\n"
 			"  - What it does: Loads trained PyTorch model weights for move selection.\n"
 			"  - Accepted values: File path to a valid checkpoint (e.g., models/best.pt) or \"mock\".\n"
-			"  - Default: \"models/best.pt\""
+			"  - Default: None (uses the selected variant's best.pt)."
+		)
+	)
+	play_parser.add_argument(
+		'--variant',
+		type=str,
+		default='standard',
+		metavar='NAME',
+		help=(
+			"Built-in variant or existing custom model to play.\n"
+			"  - What it does: Selects the correct board rules and model directory.\n"
+			"  - Accepted values: Any registered variant alias or existing models/custom subdirectory name.\n"
+			"  - Default: \"standard\""
 		)
 	)
 	play_parser.add_argument(

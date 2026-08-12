@@ -13,6 +13,7 @@ from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.environment.positions import RandomPositionGenerator
 from willowchess.mcts.search import MCTS
 from willowchess.model.network import ChessNetwork
+from willowchess.variants import VariantDefinition, get_variant
 
 logger = logging.getLogger(__name__)
 
@@ -54,13 +55,15 @@ class ModelEvaluator:
 		board_encoder: BoardEncoder,
 		move_encoder: MoveEncoder,
 		device: torch.device,
+		variant: VariantDefinition | str | None = None,
 	):
 		"""Initialise the evaluator."""
 		self.config = config
 		self.board_encoder = board_encoder
 		self.move_encoder = move_encoder
 		self.device = device
-		self.random_pos_gen = RandomPositionGenerator()
+		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
+		self.random_pos_gen = RandomPositionGenerator(self.variant)
 		self._eval_mcts_config = MCTSConfig(
 			depth=getattr(config, "depth_per_move", getattr(config, "depth", 64)),
 			num_simulations=getattr(config, "simulations_per_move", getattr(config, "simulations", 400)),
@@ -149,7 +152,7 @@ class ModelEvaluator:
 		opening_random_moves: int = 0,
 	) -> tuple[float, int]:
 		"""Play one game using MCTS for both sides."""
-		board = starting_board.copy() if starting_board is not None else chess.Board()
+		board = starting_board.copy() if starting_board is not None else self.variant.create_board()
 		num_moves = 0
 		max_moves = 512
 		for _ in range(opening_random_moves):
@@ -173,8 +176,9 @@ class ModelEvaluator:
 				best_move = legal_moves[0]
 			board.push(best_move)
 			num_moves += 1
-		if board.is_checkmate():
-			result = 1.0 if board.turn == chess.BLACK else 0.0
-		else:
+		outcome = board.outcome(claim_draw=True)
+		if outcome is None or outcome.winner is None:
 			result = 0.5
+		else:
+			result = 1.0 if outcome.winner == chess.WHITE else 0.0
 		return result, num_moves

@@ -8,7 +8,7 @@ import tempfile
 import torch.nn as nn
 import willowchess
 from pathlib import Path
-from dataclasses asdict
+from dataclasses import asdict
 from typing import Any, Optional
 from datetime import datetime, timezone
 from willowchess.config import ModelConfig

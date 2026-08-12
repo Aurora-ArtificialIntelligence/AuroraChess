@@ -73,7 +73,7 @@ class HumanGameProcessor:
 		for move in game.mainline_moves():
 			value_target = self._parse_result(result_str, board.turn)
 			board_tensor = self.board_encoder.encode(board)
-			policy_target = torch.zeros(self.move_encoder.POLICY_SIZE)
+			policy_target = torch.zeros(self.move_encoder.policy_size)
 			move_idx = self.move_encoder.encode(move, board)
 			if move_idx is not None:
 				policy_target[move_idx] = 1.0

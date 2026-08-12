@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Optional, Any
 from willowchess.config import get_data_dir
 from willowchess.cli.display import BoardDisplay
+from willowchess.variants import VariantDefinition, get_variant
 
 # -------------------------------------------------------------------------
 # Terminal Chess GUI Subsystem
@@ -20,11 +21,13 @@ class TerminalChessGUI:
 
 	def __init__(self, engine: Any, display: BoardDisplay,
 				 human_games_dir: Optional[str] = None,
-				 verbose: bool = False):
+				 verbose: bool = False,
+				 variant: VariantDefinition | str | None = None):
 		"""Initialise the GUI."""
 		self.engine = engine
 		self.display = display
-		self.board = chess.Board()
+		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
+		self.board = self.variant.create_board()
 		self.move_history: list[str] = []
 		if human_games_dir is None:
 			human_games_dir = str(get_data_dir() / "human_games")
@@ -107,6 +110,8 @@ class TerminalChessGUI:
 			pgn_game.headers["Black"] = black_name
 			pgn_game.headers["Date"] = datetime.now().strftime("%Y.%m.%d")
 			pgn_game.headers["Result"] = result
+			pgn_game.headers["Variant"] = self.variant.display_name
+			pgn_game.setup(self.variant.create_board())
 			node = pgn_game
 			for move in self.board.move_stack:
 				node = node.add_variation(move)

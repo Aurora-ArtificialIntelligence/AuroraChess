@@ -14,6 +14,7 @@ from willowchess.config.device import DeviceManager
 from willowchess.model.network import ChessNetwork
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.mcts.search import MCTS
+from willowchess.variants import VariantDefinition, get_variant
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,15 @@ class InferenceEngine:
 
 	def __init__(self, model_path: str, device: str = 'auto',
 				 skill_level: int = 20, depth: Optional[int] = 15,
-				 num_simulations: Optional[int] = None):
+				 num_simulations: Optional[int] = None,
+				 variant: VariantDefinition | str | None = None):
 		"""Initialise the inference engine."""
 		self.device_manager = DeviceManager(device_override=device if device != 'auto' else None)
 		self.device = self.device_manager.device if device == 'auto' else torch.device(device)
 		self.skill_level = skill_level
 		self.depth = depth or 15
 		self.num_simulations = num_simulations
+		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 		try:
 			checkpoint = torch.load(model_path, map_location=self.device, weights_only=False)
 			config_dict = checkpoint.get('model_config', {})
@@ -64,7 +67,7 @@ class InferenceEngine:
 				logger.warning("Failed to load checkpoint from %s: %s. Using untrained weights.", model_path, e)
 			else:
 				logger.info("Initialising engine with default untrained weights (model_path=%s).", model_path)
-			config = ModelConfig()
+			config = ModelConfig(input_planes=self.variant.input_planes, policy_output_size=self.variant.policy_size)
 			self.network = ChessNetwork(config)
 		self._init_common()
 
@@ -74,8 +77,8 @@ class InferenceEngine:
 		self.network.eval()
 		if self.device.type == 'cpu':
 			self.device_manager.optimise_for_inference()
-		self.board_enc = self._shared_board_enc
-		self.move_enc = self._shared_move_enc
+		self.board_enc = BoardEncoder(self.variant)
+		self.move_enc = MoveEncoder(self.variant)
 		self.mcts_config = MCTSConfig(depth=self.depth, num_simulations=self.num_simulations, c_puct=1.5)
 		self.mcts = MCTS(self.network, self.mcts_config, self.board_enc, self.move_enc, self.device)
 		self.difficulty_config = DifficultyConfig()
@@ -91,6 +94,7 @@ class InferenceEngine:
 		instance.skill_level = kwargs.get('skill_level', 20)
 		instance.depth = kwargs.get('depth', 15)
 		instance.num_simulations = kwargs.get('num_simulations', None)
+		instance.variant = get_variant(kwargs.get('variant'))
 		config_dict = checkpoint.get('model_config', {})
 		config = ModelConfig(**config_dict) if config_dict else ModelConfig()
 		instance.network = ChessNetwork(config)
@@ -108,6 +112,7 @@ class InferenceEngine:
 		instance.skill_level = kwargs.get('skill_level', 20)
 		instance.depth = kwargs.get('depth', 15)
 		instance.num_simulations = kwargs.get('num_simulations', None)
+		instance.variant = get_variant(kwargs.get('variant'))
 		instance.network = network
 		instance._init_common()
 		return instance
@@ -151,7 +156,8 @@ class InferenceEngine:
 	def evaluate_position(self, fen: str) -> PositionEvaluation:
 		"""Evaluate a position given as a FEN string."""
 		try:
-			board = chess.Board(fen)
+			board = self.variant.create_board()
+			board.set_fen(fen)
 		except ValueError as e:
 			from willowchess.errors import BoardEnvironmentError
 			raise BoardEnvironmentError(

@@ -4,6 +4,7 @@ from __future__ import annotations
 import chess
 import random
 from typing import List
+from willowchess.variants import VariantDefinition, get_variant
 
 # -------------------------------------------------------------------------
 # Random Position Generator
@@ -12,12 +13,13 @@ from typing import List
 class RandomPositionGenerator:
 	"""Generates valid, legal chess positions for anti-overfitting during self-play."""
 
-	def __init__(self) -> None:
-		pass
+	def __init__(self, variant: VariantDefinition | str | None = None) -> None:
+		"""Initialise a generator that preserves one variant's game rules."""
+		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 
 	def generate(self, min_moves: int = 8, max_moves: int = 20) -> chess.Board:
 		"""Generates one random position by playing a random number of moves."""
-		board = chess.Board()
+		board = self.variant.create_board()
 		num_moves = random.randint(min_moves, max_moves)
 		for _ in range(num_moves):
 			if board.is_game_over():

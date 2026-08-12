@@ -69,7 +69,7 @@ class StockfishMentor:
 			analysis, value = self._analyse_position(board)
 			if not analysis:
 				continue
-			policy_target = torch.zeros(self.move_encoder.POLICY_SIZE)
+			policy_target = torch.zeros(self.move_encoder.policy_size)
 			total_prob = sum(analysis.values())
 			if total_prob > 0:
 				for move, prob in analysis.items():

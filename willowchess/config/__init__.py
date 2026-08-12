@@ -66,12 +66,20 @@ class ModelConfig:
 				resolution="Set 'num_channels' in model configuration to a positive integer (e.g., 128 or 256).",
 			)
 		if self.input_planes <= 0:
-			raise ConfigError(
+				raise ConfigError(
 				message="Invalid input planes count in ModelConfig.",
 				code="ERR-CFG-001",
 				details=f"'input_planes' must be a positive integer greater than 0, got {self.input_planes}.",
 				context={"input_planes": self.input_planes},
 				resolution="Set 'input_planes' to 20 for AlphaZero-style board representations.",
+			)
+		if self.policy_output_size <= 0:
+			raise ConfigError(
+				message="Invalid policy output size in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"'policy_output_size' must be a positive integer greater than 0, got {self.policy_output_size}.",
+				context={"policy_output_size": self.policy_output_size},
+				resolution="Set 'policy_output_size' to the active variant's registered action-space size.",
 			)
 
 	def estimate_parameters(self) -> int:
@@ -189,6 +197,7 @@ class TrainingConfig:
 	policy_loss_weight: float = 1.0
 	cpu_pin: Optional[str] = None
 	verbose: bool = True
+	variant_weights: dict[str, float] = field(default_factory=dict)
 
 	def __post_init__(self) -> None:
 		self.validate()

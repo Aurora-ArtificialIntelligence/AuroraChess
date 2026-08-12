@@ -8,6 +8,7 @@ import threading
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
 from willowchess.inference.engine import InferenceEngine
+from willowchess.variants import ModelStore, built_in_variants, get_variant
 
 # -------------------------------------------------------------------------
 # UCI Option Data Container
@@ -50,10 +51,11 @@ class UCIEngine:
 	def __init__(self):
 		"""Initialise the UCI engine."""
 		self.engine: Optional[InferenceEngine] = None
-		self.board = chess.Board()
+		self.board = get_variant().create_board()
 		default_threads = max(1, os.cpu_count() or 1)
 		self.options = {
-			'ModelPath': UCIOption('ModelPath', 'string', default='models/best.pt'),
+			'ModelPath': UCIOption('ModelPath', 'string', default='models/standard/best.pt'),
+			'Variant': UCIOption('Variant', 'combo', default='standard', options=[variant.name for variant in built_in_variants()]),
 			'Depth': UCIOption('Depth', 'spin', default=15, min_val=1, max_val=100),
 			'NumSimulations': UCIOption('NumSimulations', 'spin', default=400, min_val=1, max_val=10000),
 			'SkillLevel': UCIOption('SkillLevel', 'spin', default=20, min_val=0, max_val=20),
@@ -140,17 +142,26 @@ class UCIEngine:
 					elif name == 'Threads':
 						threads_val = int(val_str)
 						self.engine.device_manager.optimise_for_inference(threads_val)
+					elif name == 'Variant':
+						self.engine = None
+						self.board = get_variant(val_str).create_board()
+						if self.options['ModelPath'].value == 'models/standard/best.pt':
+							self.options['ModelPath'].value = str(ModelStore().resolve(val_str).best_checkpoint)
+				if name == 'Variant' and self.engine is None:
+					self.board = get_variant(val_str).create_board()
+					if self.options['ModelPath'].value == 'models/standard/best.pt':
+						self.options['ModelPath'].value = str(ModelStore().resolve(val_str).best_checkpoint)
 		except ValueError:
 			pass
 
 	def _cmd_ucinewgame(self, tokens: List[str]) -> None:
-		self.board = chess.Board()
+		self.board = get_variant(self.options['Variant'].value).create_board()
 
 	def _cmd_position(self, tokens: List[str]) -> None:
 		if len(tokens) < 2:
 			return
 		if tokens[1] == "startpos":
-			self.board = chess.Board()
+			self.board = get_variant(self.options['Variant'].value).create_board()
 			moves_idx = 2
 		elif tokens[1] == "fen":
 			try:
@@ -159,7 +170,8 @@ class UCIEngine:
 			except ValueError:
 				fen = " ".join(tokens[2:])
 				moves_idx = len(tokens)
-			self.board = chess.Board(fen)
+			self.board = get_variant(self.options['Variant'].value).create_board()
+			self.board.set_fen(fen)
 		else:
 			return
 		if moves_idx < len(tokens) and tokens[moves_idx] == "moves":
@@ -229,7 +241,8 @@ class UCIEngine:
 			model_path=model_path,
 			skill_level=skill_level,
 			depth=depth_val,
-			num_simulations=num_sims
+			num_simulations=num_sims,
+			variant=self.options['Variant'].value,
 		)
 		if self.engine.device.type == 'cpu':
 			self.engine.device_manager.optimise_for_inference(threads_val)

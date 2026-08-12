@@ -109,7 +109,7 @@ class ChessNetwork(nn.Module):
 					f"but received shape {tuple(x.shape)}."
 				),
 				context={"expected_shape": f"(*, {self.config.input_planes}, 8, 8)", "actual_shape": tuple(x.shape)},
-				resolution="Encode positions using BoardEncoder to obtain (20, 8, 8) tensors.",
+				resolution="Encode positions with the BoardEncoder registered for this model's active variant.",
 			)
 		out = F.relu(self.bn_initial(self.conv_initial(x)), inplace=True)
 		out = self.residual_tower(out)

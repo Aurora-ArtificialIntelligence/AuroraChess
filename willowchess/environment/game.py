@@ -5,6 +5,7 @@ import chess
 from enum import Enum
 import chess.pgn
 from typing import Optional
+from willowchess.variants import VariantDefinition, get_variant
 
 # -------------------------------------------------------------------------
 # Game Result Enumeration
@@ -25,9 +26,11 @@ class GameResult(Enum):
 class GameState:
 	"""Wraps chess.Board with game-level tracking."""
 
-	def __init__(self, board: Optional[chess.Board] = None, max_length: int = 512) -> None:
+	def __init__(self, board: Optional[chess.Board] = None, max_length: int = 512,
+			 variant: VariantDefinition | str | None = None) -> None:
 		if board is None:
-			self.board = chess.Board()
+			active_variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
+			self.board = active_variant.create_board()
 		else:
 			self.board = board.copy()
 		self.max_length = max_length
@@ -48,7 +51,7 @@ class GameState:
 		"""Returns +1 win, -1 loss, 0 draw for the given perspective."""
 		if not self.is_terminal():
 			return 0.0
-		if self.moves_played >= self.max_length and not self.board.is_checkmate():
+		if self.moves_played >= self.max_length and not self.board.is_game_over(claim_draw=True):
 			return 0.0
 		outcome = self.board.outcome(claim_draw=True)
 		if outcome is None or outcome.winner is None:
@@ -61,7 +64,7 @@ class GameState:
 		"""Return human-readable result string."""
 		if not self.is_terminal():
 			return "*"
-		if self.moves_played >= self.max_length and not self.board.is_checkmate():
+		if self.moves_played >= self.max_length and not self.board.is_game_over(claim_draw=True):
 			return "1/2-1/2"
 		outcome = self.board.outcome(claim_draw=True)
 		if outcome is None:
@@ -79,6 +82,9 @@ class GameState:
 		game.headers["White"] = white_name
 		game.headers["Black"] = black_name
 		game.headers["Result"] = self.get_result_string()
+		aliases = getattr(self.board, "aliases", ())
+		if aliases:
+			game.headers["Variant"] = aliases[0]
 		exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
 		return game.accept(exporter)
 

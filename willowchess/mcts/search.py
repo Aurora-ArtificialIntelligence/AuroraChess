@@ -94,9 +94,10 @@ class MCTS:
 
 	def _get_terminal_value(self, board: chess.Board) -> float:
 		"""Get the game-theoretic value of a terminal board state."""
-		if board.is_checkmate():
-			return -1.0
-		return 0.0
+		outcome = board.outcome(claim_draw=True)
+		if outcome is None or outcome.winner is None:
+			return 0.0
+		return 1.0 if outcome.winner == board.turn else -1.0
 
 	def _backpropagate(self, search_path: List[MCTSNode], value: float) -> None:
 		"""Backpropagate the value up the search tree."""
@@ -189,7 +190,7 @@ class MCTS:
 		if visit_dist is None:
 			visit_dist = self.search(board, depth=depth, num_simulations=num_simulations, callback=callback)
 		if not visit_dist:
-			policy_vector = torch.zeros(self.move_encoder.POLICY_SIZE, dtype=torch.float32)
+			policy_vector = torch.zeros(self.move_encoder.policy_size, dtype=torch.float32)
 			return list(board.legal_moves)[0] if board.legal_moves else chess.Move.null(), policy_vector
 		moves = list(visit_dist.keys())
 		probs = torch.tensor(list(visit_dist.values()), dtype=torch.float32)
@@ -202,7 +203,7 @@ class MCTS:
 				probs = probs / probs.sum()
 			idx = torch.multinomial(probs, 1).item()
 			selected_move = moves[idx]
-		policy_vector = torch.zeros(self.move_encoder.POLICY_SIZE, dtype=torch.float32)
+		policy_vector = torch.zeros(self.move_encoder.policy_size, dtype=torch.float32)
 		for move, prob in visit_dist.items():
 			idx = self.move_encoder.encode(move, board)
 			policy_vector[idx] = prob

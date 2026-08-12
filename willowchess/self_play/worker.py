@@ -13,6 +13,7 @@ from willowchess.mcts.search import MCTS
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.environment.game import GameState
 from willowchess.environment.positions import RandomPositionGenerator
+from willowchess.variants import VariantDefinition, get_variant
 
 # -------------------------------------------------------------------------
 # Training Sample & Game Record Containers
@@ -43,7 +44,8 @@ class SelfPlayWorker:
 
 	def __init__(self, network: ChessNetwork, mcts_config: MCTSConfig,
 				 self_play_config: SelfPlayConfig, board_encoder: BoardEncoder,
-				 move_encoder: MoveEncoder, device: torch.device):
+				 move_encoder: MoveEncoder, device: torch.device,
+				 variant: VariantDefinition | str | None = None):
 		"""Initialise the self-play worker."""
 		self.mcts = MCTS(network, mcts_config, board_encoder, move_encoder, device)
 		self.self_play_config = self_play_config
@@ -51,11 +53,12 @@ class SelfPlayWorker:
 		self.move_encoder = move_encoder
 		self.device = device
 		self.mcts_config = mcts_config
-		self.random_pos_gen = RandomPositionGenerator()
+		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
+		self.random_pos_gen = RandomPositionGenerator(self.variant)
 
 	def play_game(self, starting_position: Optional[chess.Board] = None) -> GameRecord:
 		"""Play a complete self-play game."""
-		game = GameState(starting_position, max_length=self.self_play_config.max_game_length)
+		game = GameState(starting_position, max_length=self.self_play_config.max_game_length, variant=self.variant)
 		starting_fen = game.board.fen()
 		samples: list[tuple[torch.Tensor, torch.Tensor, bool]] = []
 		while not game.is_terminal():

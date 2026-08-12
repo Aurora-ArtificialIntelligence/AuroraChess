@@ -52,6 +52,11 @@ This document provides a comprehensive directory of all error codes used in Will
 - **Triggers**: Setting `skill_level < 0` or `skill_level > 20`.
 - **Resolution**: Set `skill_level` to an integer between `0` (weakest / highest randomness) and `20` (full strength).
 
+#### `ERR-CFG-006`: Unknown Variant or Invalid Variant Training Weights
+- **Summary**: A requested built-in variant is not registered, or all configured `training.variant_weights` are zero or negative.
+- **Triggers**: Supplying an unsupported `--variant` name outside an existing custom model directory, or an invalid all-variant sampling configuration.
+- **Resolution**: Use a canonical registered variant or alias, and ensure at least one built-in training weight is positive.
+
 ---
 
 ### Hardware & Device Errors (`ERR-DEV-xxx`)
@@ -89,6 +94,11 @@ This document provides a comprehensive directory of all error codes used in Will
 - **Summary**: Attempted to push an illegal move to the chess board environment.
 - **Triggers**: Playing moves that do not adhere to chess rules or leave king in check.
 - **Resolution**: Query `board.legal_moves` before applying moves to the board.
+
+#### `ERR-ENV-005`: Variant Board / Encoder Mismatch
+- **Summary**: A variant-specific encoder was given a board that lacks required state, such as Crazyhouse pockets.
+- **Triggers**: Encoding a standard board with the Crazyhouse encoder or bypassing the central variant board factory.
+- **Resolution**: Construct boards, encoders, and move encoders from the same registered variant.
 
 ---
 

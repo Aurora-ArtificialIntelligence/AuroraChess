@@ -25,6 +25,7 @@ class TrainingStats:
 	generation: int = 1
 	total_generations: Optional[int] = None
 	phase: str = "Initialising"
+	variant: str = "Standard"
 	games_completed_gen: int = 0
 	target_games_gen: int = 0
 	total_games_all_time: int = 0
@@ -98,12 +99,14 @@ class TrainingMonitor:
 		with self._lock:
 			self.stats.phase = phase
 
-	def update_generation(self, gen: int, total_gen: Optional[int] = None, target_games: int = 50) -> None:
+	def update_generation(self, gen: int, total_gen: Optional[int] = None, target_games: int = 50,
+					  variant: str = "Standard") -> None:
 		"""Update generation counter and reset per-generation counters."""
 		with self._lock:
 			self.stats.generation = gen
 			self.stats.total_generations = total_gen
 			self.stats.target_games_gen = target_games
+			self.stats.variant = variant
 			self.stats.games_completed_gen = 0
 			self.stats.total_moves_gen = 0
 
@@ -198,7 +201,8 @@ class TrainingMonitor:
 			"========================================================================================\n"
 			"                             WILLOWCHESS TRAINING DASHBOARD                             \n"
 			"========================================================================================\n"
-			f" Generation:   {gen_str:<22} Status:     [{s.phase}]\n"
+			f" Generation:   {gen_str:<22} Variant:    {s.variant}\n"
+			f" Status:       {s.phase}\n"
 			f" Elapsed Time: {elapsed_str:<22} Device:     {s.device_name} ({s.device_type})\n"
 			f" CPU Pinning:  {pin_str:<22} PyTorch:    {torch.__version__}\n"
 			"----------------------------------------------------------------------------------------\n"

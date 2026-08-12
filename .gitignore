@@ -15,7 +15,15 @@ dist/
 htmlcov/
 data/human_games/
 data/replay_buffer/
-models/
+models/*
+!models/standard/
+!models/standard/.gitkeep
+!models/variants/
+models/variants/*
+!models/variants/*/
+!models/variants/*/.gitkeep
+!models/custom/
+!models/custom/.gitkeep
 *.onnx
 .env
 .vscode/
