@@ -212,6 +212,13 @@ def handle_benchmark(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def print_startup_banner() -> None:
+    """Print the required program startup credit line."""
+    print("====================================================================")
+    print("WillowChess — An AlphaZero-style Chess Engine in PyTorch by Willow")
+    print("====================================================================\n")
+
+
 def main() -> None:
     """Main CLI entry point."""
     setup_logging()
@@ -220,7 +227,7 @@ def main() -> None:
         prog='willowchess',
         description=(
             "====================================================================\n"
-            "WillowChess — An AlphaZero-style Chess Engine in PyTorch\n"
+            "WillowChess — An AlphaZero-style Chess Engine in PyTorch by Willow\n"
             "====================================================================\n"
             "Train models using self-play MCTS, evaluate positions, play games\n"
             "in terminal, or connect to chess GUIs via the UCI protocol."
@@ -712,6 +719,9 @@ def main() -> None:
     if args.command is None:
         parser.print_help()
         return
+    
+    if args.command != 'uci':
+        print_startup_banner()
     
     handlers = {
         'train': handle_train,

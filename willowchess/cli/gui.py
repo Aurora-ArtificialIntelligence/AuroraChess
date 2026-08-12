@@ -57,7 +57,7 @@ class TerminalChessGUI:
         white_name = human_name if player_colour == chess.WHITE else engine_name
         black_name = engine_name if player_colour == chess.WHITE else human_name
         
-        print("Welcome to WillowChess!")
+        print("Welcome to WillowChess by Willow!")
         print(self.display.render_game_header(white_name, black_name))
         time.sleep(1)
         
