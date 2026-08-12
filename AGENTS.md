@@ -57,13 +57,45 @@ All custom exceptions derive from `WillowChessError` in `willowchess/errors.py`.
 
 ---
 
-## 4. Coding Conventions & Best Practices
+## 4. Design Language & Formatting Conventions
 
-1. **Type Annotations**: Use strict Python 3.10+ typing (`from __future__ import annotations`, `dict[str, Any]`, `Optional[T]`).
-2. **Immutability & Defensive Copies**: Deep-copy `chess.Board` instances during MCTS simulations to prevent state corruption across search paths.
-3. **Tensor Safety**: Ensure explicit tensor shape checks, explicit dtype specifications (`torch.float32`), and proper device assignment via `DeviceManager`.
-4. **Docstrings**: Use Google-style docstrings for all classes, methods, and functions.
-5. **No Swallowing Exceptions**: Catch specific exception types and preserve cause using `raise ... from err` or raise appropriate `WillowChessError` with rich context.
+All code in WillowChess MUST strictly adhere to the design language and formatting conventions established in `willowchess/cli/main.py`:
+
+1. **Branding & Startup Banner**:
+   - All executable CLI interfaces, tools, and user-facing startup logs MUST display the canonical program banner:
+     ```
+     ====================================================================
+     WillowChess is an AlphaZero-style Chess Engine in PyTorch by Willow
+     ====================================================================
+     ```
+   - Description tagline: *"WillowChess is an AlphaZero-style Chess Engine in PyTorch by Willow"*.
+
+2. **Tab Indentation & Code Layout**:
+   - **Tab Indentation**: Use tab indentation (`\t`) per nesting level across Python files.
+   - **Strict Blank Line Usage**: Blank lines MUST ONLY be used to separate concrete definitions and blocks of code (such as between top-level functions, classes, or nested function definitions). Blank lines MUST NOT be used inside a function body to separate intermediate statements/steps.
+   - **Import Ordering**: Imports MUST be ordered from shortest to longest line length wherever possible.
+   - **British English**: All docstrings, comments, CLI text, error messages, and documentation MUST use British English spelling (e.g., `colour`, `analyse`, `initialise`, `optimise`, `serialise`, `behaviour`).
+   - **Module Headers**: Every file must start with `from __future__ import annotations` and a concise single-line top module docstring (e.g., `"""Main command-line interface entry point for WillowChess."""`).
+   - **Section Comment Dividers**: Use 75-character wide comment block dividers for separating distinct components or subcommands:
+     ```python
+     # -------------------------------------------------------------------------
+     # <subsystem_or_command_name>
+     # -------------------------------------------------------------------------
+     ```
+
+3. **3-Tier Parameter & Flag Documentation Standard**:
+   - CLI flags, function argument docstrings, and option definitions MUST follow the strict 3-tier format:
+     - `  - What it does: ...`
+     - `  - Accepted values: ...`
+     - `  - Default: ...`
+   - Command help pages, epilogs, and docstrings MUST end with an `Examples:` block illustrating actual usage.
+
+4. **Lazy Loading & Exception Handling**:
+   - **Lazy Imports**: Heavy sub-modules (e.g., `torch`, `InferenceEngine`, `TrainingPipeline`) MUST be lazily imported inside command handlers or function scopes to maintain fast startup speed.
+   - **Structured Errors**: Exceptions caught or raised must output structured messages using `[ERR-XXX-YYY]` tags and provide `message`, `code`, `details`, and `resolution`.
+   - **Graceful Interruption**: Handle `KeyboardInterrupt` explicitly with clean exit messages (e.g., `"\n<Task> interrupted by user. Goodbye!"`).
+   - **Immutability & State Isolation**: Deep-copy `chess.Board` instances (`board.copy()`) during search pathways.
+   - **Tensor Safety**: Enforce explicit tensor shape checks, `torch.float32` dtype, and device allocation via `DeviceManager`.
 
 ---
 
@@ -72,3 +104,4 @@ All custom exceptions derive from `WillowChessError` in `willowchess/errors.py`.
 1. **Inspect Before Mutating**: Always check target source files and error logs before making code changes.
 2. **Run Tests**: Execute `venv/bin/pytest` to verify changes.
 3. **Zero Test Regressions**: Ensure 100% of existing unit tests pass before considering a task complete.
+

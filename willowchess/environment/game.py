@@ -1,100 +1,89 @@
+"""Game state wrapper and outcome tracking for WillowChess."""
+
+from __future__ import annotations
 import chess
+from enum import Enum
 import chess.pgn
 from typing import Optional
-from enum import Enum
+
+# -------------------------------------------------------------------------
+# Game Result Enumeration
+# -------------------------------------------------------------------------
 
 class GameResult(Enum):
-    """
-    Represents the result of a game.
-    """
-    WHITE_WIN = 1
-    BLACK_WIN = -1
-    DRAW = 0
-    IN_PROGRESS = None
+	"""Represents the result of a game."""
+
+	WHITE_WIN = 1
+	BLACK_WIN = -1
+	DRAW = 0
+	IN_PROGRESS = None
+
+# -------------------------------------------------------------------------
+# Game State Wrapper
+# -------------------------------------------------------------------------
 
 class GameState:
-    """
-    Wraps chess.Board with game-level tracking.
-    """
-    def __init__(self, board: Optional[chess.Board] = None, max_length: int = 512) -> None:
-        if board is None:
-            self.board = chess.Board()
-        else:
-            self.board = board.copy()
-        self.max_length = max_length
-        self.moves_played = 0
+	"""Wraps chess.Board with game-level tracking."""
 
-    def make_move(self, move: chess.Move) -> None:
-        """
-        Plays a move on the board.
-        """
-        self.board.push(move)
-        self.moves_played += 1
+	def __init__(self, board: Optional[chess.Board] = None, max_length: int = 512) -> None:
+		if board is None:
+			self.board = chess.Board()
+		else:
+			self.board = board.copy()
+		self.max_length = max_length
+		self.moves_played = 0
 
-    def is_terminal(self) -> bool:
-        """
-        Checks all termination conditions.
-        """
-        if self.moves_played >= self.max_length:
-            return True
-        return self.board.is_game_over(claim_draw=True)
+	def make_move(self, move: chess.Move) -> None:
+		"""Plays a move on the board."""
+		self.board.push(move)
+		self.moves_played += 1
 
-    def get_result(self, perspective: chess.Color) -> float:
-        """
-        Returns +1 win, -1 loss, 0 draw for the given perspective.
-        """
-        if not self.is_terminal():
-            return 0.0
-            
-        if self.moves_played >= self.max_length and not self.board.is_checkmate():
-            return 0.0
-            
-        outcome = self.board.outcome(claim_draw=True)
-        if outcome is None:
-            return 0.0
-            
-        if outcome.winner is None:
-            return 0.0
-            
-        if outcome.winner == perspective:
-            return 1.0
-        return -1.0
+	def is_terminal(self) -> bool:
+		"""Checks all termination conditions."""
+		if self.moves_played >= self.max_length:
+			return True
+		return self.board.is_game_over(claim_draw=True)
 
-    def get_result_string(self) -> str:
-        """
-        Human-readable result.
-        """
-        if not self.is_terminal():
-            return "*"
-            
-        if self.moves_played >= self.max_length and not self.board.is_checkmate():
-            return "1/2-1/2"
-            
-        outcome = self.board.outcome(claim_draw=True)
-        if outcome is None:
-            return "*"
-        if outcome.winner == chess.WHITE:
-            return "1-0"
-        elif outcome.winner == chess.BLACK:
-            return "0-1"
-        else:
-            return "1/2-1/2"
+	def get_result(self, perspective: chess.Color) -> float:
+		"""Returns +1 win, -1 loss, 0 draw for the given perspective."""
+		if not self.is_terminal():
+			return 0.0
+		if self.moves_played >= self.max_length and not self.board.is_checkmate():
+			return 0.0
+		outcome = self.board.outcome(claim_draw=True)
+		if outcome is None or outcome.winner is None:
+			return 0.0
+		if outcome.winner == perspective:
+			return 1.0
+		return -1.0
 
-    def to_pgn(self, white_name: str = "White", black_name: str = "Black") -> str:
-        """
-        Export game as PGN string.
-        """
-        game = chess.pgn.Game.from_board(self.board)
-        game.headers["White"] = white_name
-        game.headers["Black"] = black_name
-        game.headers["Result"] = self.get_result_string()
-        exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
-        return game.accept(exporter)
+	def get_result_string(self) -> str:
+		"""Return human-readable result string."""
+		if not self.is_terminal():
+			return "*"
+		if self.moves_played >= self.max_length and not self.board.is_checkmate():
+			return "1/2-1/2"
+		outcome = self.board.outcome(claim_draw=True)
+		if outcome is None:
+			return "*"
+		if outcome.winner == chess.WHITE:
+			return "1-0"
+		elif outcome.winner == chess.BLACK:
+			return "0-1"
+		else:
+			return "1/2-1/2"
 
-    def copy(self) -> 'GameState':
-        """
-        Deep copy of the game state.
-        """
-        new_state = GameState(self.board, self.max_length)
-        new_state.moves_played = self.moves_played
-        return new_state
+	def to_pgn(self, white_name: str = "White", black_name: str = "Black") -> str:
+		"""Export game as PGN string."""
+		game = chess.pgn.Game.from_board(self.board)
+		game.headers["White"] = white_name
+		game.headers["Black"] = black_name
+		game.headers["Result"] = self.get_result_string()
+		exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
+		return game.accept(exporter)
+
+	def copy(self) -> GameState:
+		"""Deep copy of the game state."""
+		new_state = GameState(self.board, self.max_length)
+		new_state.moves_played = self.moves_played
+		return new_state
