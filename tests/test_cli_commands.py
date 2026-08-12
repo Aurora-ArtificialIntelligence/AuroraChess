@@ -8,6 +8,7 @@ from willowchess.cli.main import (
 	handle_analyse,
 	handle_evaluate,
 	handle_benchmark,
+	main,
 )
 
 # -------------------------------------------------------------------------
@@ -48,3 +49,12 @@ def test_cli_handle_benchmark(capsys):
 		mock_bench.assert_called_once_with(model_path="mock", device="cpu")
 	captured = capsys.readouterr()
 	assert "Running benchmarks using model mock" in captured.out
+
+def test_cli_play_defaults_to_automatic_device_selection():
+	"""The play command uses the same automatic device choice as training."""
+	with patch("sys.argv", ["willowchess", "play"]), \
+		patch("willowchess.cli.main.print_startup_banner"), \
+		patch("willowchess.cli.main.handle_play") as mock_handle_play:
+		main()
+	args = mock_handle_play.call_args.args[0]
+	assert args.device == "auto"

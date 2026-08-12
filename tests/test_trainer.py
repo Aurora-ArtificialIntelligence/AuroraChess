@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import torch
 import chess
+import pytest
 import chess.pgn
 from torch.optim.lr_scheduler import CosineAnnealingLR, LambdaLR, MultiStepLR
 from willowchess.model import create_model
@@ -32,6 +33,18 @@ def test_trainer_train_step():
 	assert "policy_loss" in stats
 	assert "value_loss" in stats
 	assert stats["total_loss"] >= 0.0
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required for this device-placement test")
+def test_trainer_moves_cpu_model_to_cuda_before_human_game_training():
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	processor = HumanGameProcessor(BoardEncoder(), MoveEncoder())
+	samples = processor.pgn_string_to_training_data("""[Result "1-0"]
+
+1. e4 e5 1-0""")
+	trainer = Trainer(model, TrainingConfig(batch_size=2), DeviceManager("cuda"))
+	metrics = trainer.train_on_human_game(samples)
+	assert next(model.parameters()).device.type == "cuda"
+	assert metrics["total_loss"] >= 0.0
 
 def test_trainer_uses_configured_learning_rate_schedule():
 	model = create_model(ModelConfig(num_blocks=1, num_channels=8))

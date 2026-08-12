@@ -11,6 +11,9 @@ from typing import Optional
 class BoardDisplay:
 	"""Renders chess boards and game information in the terminal."""
 
+	SQUARE_WIDTH = 5
+	SQUARE_HEIGHT = 2
+
 	PIECES = {
 		'P': '♙', 'N': '♘', 'B': '♗', 'R': '♖', 'Q': '♕', 'K': '♔',
 		'p': '♟', 'n': '♞', 'b': '♝', 'r': '♜', 'q': '♛', 'k': '♚',
@@ -20,6 +23,7 @@ class BoardDisplay:
 	DARK_SQUARE = '\033[48;5;95m'
 	WHITE_PIECE = '\033[97m'
 	BLACK_PIECE = '\033[30m'
+	BOLD = '\033[1m'
 	RESET = '\033[0m'
 	HIGHLIGHT = '\033[48;5;220m'
 
@@ -36,6 +40,7 @@ class BoardDisplay:
 			highlight_squares.add(last_move.to_square)
 		for rank in ranks:
 			row_str = f" {rank + 1} "
+			lower_row = " " * 3
 			for file in files:
 				square = chess.square(file, rank)
 				piece = board.piece_at(square)
@@ -49,14 +54,17 @@ class BoardDisplay:
 				if piece:
 					piece_char = BoardDisplay.PIECES[piece.symbol()]
 					fg_col = BoardDisplay.WHITE_PIECE if piece.color == chess.WHITE else BoardDisplay.BLACK_PIECE
-					square_str = f"{bg_col}{fg_col} {piece_char} {BoardDisplay.RESET}"
+					square_str = f"{bg_col}{fg_col}{BoardDisplay.BOLD}  {piece_char}  {BoardDisplay.RESET}"
 				else:
-					square_str = f"{bg_col}   {BoardDisplay.RESET}"
+					 square_str = f"{bg_col}{' ' * BoardDisplay.SQUARE_WIDTH}{BoardDisplay.RESET}"
 				row_str += square_str
+				lower_bg = BoardDisplay.HIGHLIGHT if square in highlight_squares else BoardDisplay.LIGHT_SQUARE if is_light_square else BoardDisplay.DARK_SQUARE
+				lower_row += f"{lower_bg}{' ' * BoardDisplay.SQUARE_WIDTH}{BoardDisplay.RESET}"
 			output.append(row_str)
+			output.extend([lower_row] * (BoardDisplay.SQUARE_HEIGHT - 1))
 		file_labels = "   "
 		for file in files:
-			file_labels += f" {chr(ord('a') + file)} "
+			file_labels += f"  {chr(ord('a') + file)}  "
 		output.append(file_labels)
 		return "\n".join(output)
 

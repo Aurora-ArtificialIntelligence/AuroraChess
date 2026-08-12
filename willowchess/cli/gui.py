@@ -171,13 +171,12 @@ class TerminalChessGUI:
 			try:
 				from willowchess.training.human_games import HumanGameProcessor
 				from willowchess.training.trainer import Trainer
-				from willowchess.config.device import get_device_manager
 				from willowchess.config import TrainingConfig
 				print("Processing game and training neural network...")
 				processor = HumanGameProcessor(self.engine.board_enc, self.engine.move_enc)
 				samples = processor.pgn_string_to_training_data(pgn)
 				if samples:
-					device_mgr = get_device_manager()
+					device_mgr = self.engine.device_manager
 					trainer = Trainer(self.engine.network, TrainingConfig(learning_rate=1e-4), device_mgr)
 					metrics = trainer.train_on_human_game(samples)
 					print(f"Training complete! Total Loss: {metrics.get('total_loss', 0.0):.4f}")

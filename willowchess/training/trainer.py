@@ -19,11 +19,11 @@ class Trainer:
 	def __init__(self, model: ChessNetwork, training_config: TrainingConfig,
 				 device_manager: DeviceManager):
 		"""Initialise the trainer."""
-		self.model = model
-		self.config = training_config
 		self.device = device_manager.device
+		self.model = model.to(self.device)
+		self.config = training_config
 		self.optimiser = torch.optim.AdamW(
-			model.parameters(),
+			self.model.parameters(),
 			lr=training_config.learning_rate,
 			weight_decay=training_config.weight_decay
 		)

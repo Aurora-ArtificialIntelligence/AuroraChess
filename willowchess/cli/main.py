@@ -235,7 +235,7 @@ def main() -> None:
 			"	--colour, --color SIDE   Human side: 'white' or 'black' (default: 'white')\n"
 			"	--difficulty INT		 Engine strength: integer 0 (weak) to 20 (max) (default: 20)\n"
 			"	-d, --depth INT		  Search depth target per move (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'cpu', 'cuda', 'auto' (default: 'cpu')\n"
+			"	--device DEVICE		  Compute device: 'auto', 'cpu', 'cuda' (default: 'auto')\n"
 			"	-v, --verbose			Show live engine thinking & PV candidate moves\n\n"
 			"  uci:\n"
 			"	Starts engine in Universal Chess Interface protocol mode for external GUIs.\n"
@@ -478,13 +478,13 @@ def main() -> None:
 	play_parser.add_argument(
 		'--device',
 		type=str,
-		default='cpu',
+		default='auto',
 		metavar='DEVICE',
 		help=(
 			"Compute device for MCTS neural network inference.\n"
 			"  - What it does: Hardware target for PyTorch model evaluations during gameplay.\n"
 			"  - Accepted values: \"cpu\", \"cuda\", \"cuda:0\", \"auto\".\n"
-			"  - Default: \"cpu\""
+			"  - Default: \"auto\""
 		)
 	)
 	play_parser.add_argument(
