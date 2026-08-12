@@ -20,6 +20,15 @@ class ReplayBuffer:
 
 	def __init__(self, capacity: int, min_buffer_size: int = 2000, persist_dir: Optional[str] = None):
 		"""Initialise the replay buffer."""
+		if capacity <= 0 or min_buffer_size < 0:
+			from willowchess.errors import ReplayBufferError
+			raise ReplayBufferError(
+				message="Invalid replay buffer capacity or minimum size.",
+				code="ERR-BUF-002",
+				details=f"capacity={capacity} and min_buffer_size={min_buffer_size} must be non-negative and usable.",
+				context={"capacity": capacity, "min_buffer_size": min_buffer_size},
+				resolution="Use a positive capacity and a non-negative minimum size.",
+			)
 		self._capacity = capacity
 		self._min_buffer_size = min_buffer_size
 		self._buffer: deque[TrainingSample] = deque(maxlen=capacity)
@@ -45,6 +54,15 @@ class ReplayBuffer:
 
 	def sample(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
 		"""Sample a random batch from the buffer."""
+		if batch_size <= 0:
+			from willowchess.errors import ReplayBufferError
+			raise ReplayBufferError(
+				message="Replay buffer batch size must be positive.",
+				code="ERR-BUF-002",
+				details=f"Received batch_size={batch_size}.",
+				context={"batch_size": batch_size},
+				resolution="Request at least one sample per mini-batch.",
+			)
 		size = len(self._buffer)
 		if size == 0:
 			from willowchess.errors import ReplayBufferError
@@ -98,6 +116,8 @@ class ReplayBuffer:
 			return False
 		try:
 			items = torch.load(load_path, weights_only=False)
+			if not isinstance(items, (list, tuple)) or not all(isinstance(item, TrainingSample) for item in items):
+				raise TypeError("Replay buffer file does not contain TrainingSample records.")
 			self._buffer = deque(items, maxlen=self._capacity)
 			self._is_dirty = True
 			return True

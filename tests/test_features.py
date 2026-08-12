@@ -122,3 +122,7 @@ def test_stockfish_mentor_decay_schedule():
 	assert m_config.get_mentor_ratio(50) == 0.3
 	assert m_config.get_mentor_ratio(100) == 0.1
 	assert m_config.get_mentor_ratio(200) == 0.1
+
+def test_disabled_stockfish_mentor_does_not_start_an_engine():
+	mentor = StockfishMentor(MentorConfig(enabled=False), BoardEncoder(), MoveEncoder())
+	assert not mentor.is_available()

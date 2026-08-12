@@ -90,7 +90,7 @@ class ModelConfig:
 		per_block = 2 * (c * c * 9) + 2 * (c * 2)
 		residual_tower = self.num_blocks * per_block
 		ph_c = self.policy_head_channels
-		policy_head = (c * ph_c * 1 + ph_c * 2 + ph_c * 64 * self.policy_output_size)
+		policy_head = (c * ph_c + ph_c * 2 + (ph_c * 64 + 1) * self.policy_output_size)
 		vh_c = self.value_head_channels
 		value_head = (c * vh_c * 1 + vh_c * 2 + vh_c * 64 * self.value_head_hidden + self.value_head_hidden + self.value_head_hidden * 1 + 1)
 		return initial_conv + residual_tower + policy_head + value_head
@@ -221,6 +221,30 @@ class TrainingConfig:
 				context={"min_buffer_size": self.min_buffer_size, "replay_buffer_size": self.replay_buffer_size},
 				resolution="Ensure 'min_buffer_size' is less than or equal to 'replay_buffer_size'.",
 			)
+		if self.lr_schedule not in {"cosine", "step", "constant"}:
+			raise ConfigError(
+				message="Unsupported learning rate schedule in TrainingConfig.",
+				code="ERR-CFG-003",
+				details=f"'lr_schedule' must be cosine, step, or constant, got {self.lr_schedule!r}.",
+				context={"lr_schedule": self.lr_schedule},
+				resolution="Set 'lr_schedule' to cosine, step, or constant.",
+			)
+		if self.lr_cosine_t_max <= 0:
+			raise ConfigError(
+				message="Invalid cosine schedule period in TrainingConfig.",
+				code="ERR-CFG-003",
+				details=f"'lr_cosine_t_max' must be positive, got {self.lr_cosine_t_max}.",
+				context={"lr_cosine_t_max": self.lr_cosine_t_max},
+				resolution="Set 'lr_cosine_t_max' to a positive step count.",
+			)
+		if self.lr_step_gamma <= 0:
+			raise ConfigError(
+				message="Invalid step schedule gamma in TrainingConfig.",
+				code="ERR-CFG-003",
+					details=f"'lr_step_gamma' must be positive, got {self.lr_step_gamma}.",
+					context={"lr_step_gamma": self.lr_step_gamma},
+					resolution="Set 'lr_step_gamma' to a positive multiplier.",
+				)
 
 # -------------------------------------------------------------------------
 # Evaluation Configuration
@@ -247,7 +271,7 @@ class EvaluationConfig:
 class MentorConfig:
 	"""Stockfish mentor training configuration."""
 
-	enabled: bool = True
+	enabled: bool = False
 	stockfish_path: Optional[str] = None
 	positions_per_generation: int = 100
 	initial_mentor_ratio: float = 0.20

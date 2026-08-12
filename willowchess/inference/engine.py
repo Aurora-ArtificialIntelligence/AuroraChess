@@ -50,13 +50,18 @@ class InferenceEngine:
 				 variant: VariantDefinition | str | None = None):
 		"""Initialise the inference engine."""
 		self.device_manager = DeviceManager(device_override=device if device != 'auto' else None)
-		self.device = self.device_manager.device if device == 'auto' else torch.device(device)
+		self.device = self.device_manager.device
 		self.skill_level = skill_level
 		self.depth = depth or 15
-		self.num_simulations = num_simulations
+		self.num_simulations = num_simulations if num_simulations is not None else MCTSConfig().num_simulations
 		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 		try:
 			checkpoint = torch.load(model_path, map_location=self.device, weights_only=False)
+			if variant is None:
+				extra = checkpoint.get('extra', {})
+				stored_variant = extra.get('variant') if isinstance(extra, dict) else None
+				if isinstance(stored_variant, str):
+					self.variant = get_variant(stored_variant)
 			config_dict = checkpoint.get('model_config', {})
 			config = ModelConfig(**config_dict) if config_dict else ModelConfig()
 			self.network = ChessNetwork(config)
@@ -69,17 +74,34 @@ class InferenceEngine:
 				logger.info("Initialising engine with default untrained weights (model_path=%s).", model_path)
 			config = ModelConfig(input_planes=self.variant.input_planes, policy_output_size=self.variant.policy_size)
 			self.network = ChessNetwork(config)
+			if num_simulations is None:
+				self.num_simulations = 10
 		self._init_common()
 
 	def _init_common(self):
 		"""Common initialisation for all constructors."""
+		if self.network.config.input_planes != self.variant.input_planes or self.network.config.policy_output_size != self.variant.policy_size:
+			from willowchess.errors import InferenceError
+			raise InferenceError(
+				message="Model architecture does not match the selected chess variant.",
+				code="ERR-INF-001",
+				details=(
+					f"Model expects {self.network.config.input_planes} input planes and "
+					f"{self.network.config.policy_output_size} policy actions, while {self.variant.name} requires "
+					f"{self.variant.input_planes} planes and {self.variant.policy_size} actions."
+				),
+				context={"variant": self.variant.name},
+				resolution="Select the model's matching variant or load a checkpoint with compatible dimensions.",
+			)
 		self.network.to(self.device)
 		self.network.eval()
 		if self.device.type == 'cpu':
 			self.device_manager.optimise_for_inference()
 		self.board_enc = BoardEncoder(self.variant)
 		self.move_enc = MoveEncoder(self.variant)
-		self.mcts_config = MCTSConfig(depth=self.depth, num_simulations=self.num_simulations, c_puct=1.5)
+		self.mcts_config = MCTSConfig(
+			depth=self.depth, num_simulations=self.num_simulations, c_puct=1.5, add_noise=False
+		)
 		self.mcts = MCTS(self.network, self.mcts_config, self.board_enc, self.move_enc, self.device)
 		self.difficulty_config = DifficultyConfig()
 		self.set_difficulty(self.skill_level)
@@ -89,11 +111,12 @@ class InferenceEngine:
 	def from_checkpoint(cls, checkpoint: dict, device: str = 'auto', **kwargs):
 		"""Create from an already-loaded checkpoint dict."""
 		instance = cls.__new__(cls)
-		instance.device_manager = DeviceManager()
-		instance.device = instance.device_manager.device if device == 'auto' else torch.device(device)
+		instance.device_manager = DeviceManager(device_override=device if device != 'auto' else None)
+		instance.device = instance.device_manager.device
 		instance.skill_level = kwargs.get('skill_level', 20)
 		instance.depth = kwargs.get('depth', 15)
-		instance.num_simulations = kwargs.get('num_simulations', None)
+		requested_simulations = kwargs.get('num_simulations')
+		instance.num_simulations = requested_simulations if requested_simulations is not None else MCTSConfig().num_simulations
 		instance.variant = get_variant(kwargs.get('variant'))
 		config_dict = checkpoint.get('model_config', {})
 		config = ModelConfig(**config_dict) if config_dict else ModelConfig()
@@ -107,11 +130,12 @@ class InferenceEngine:
 	def from_network(cls, network: ChessNetwork, device: str = 'auto', **kwargs):
 		"""Create from an existing network."""
 		instance = cls.__new__(cls)
-		instance.device_manager = DeviceManager()
-		instance.device = instance.device_manager.device if device == 'auto' else torch.device(device)
+		instance.device_manager = DeviceManager(device_override=device if device != 'auto' else None)
+		instance.device = instance.device_manager.device
 		instance.skill_level = kwargs.get('skill_level', 20)
 		instance.depth = kwargs.get('depth', 15)
-		instance.num_simulations = kwargs.get('num_simulations', None)
+		requested_simulations = kwargs.get('num_simulations')
+		instance.num_simulations = requested_simulations if requested_simulations is not None else MCTSConfig().num_simulations
 		instance.variant = get_variant(kwargs.get('variant'))
 		instance.network = network
 		instance._init_common()
@@ -122,6 +146,14 @@ class InferenceEngine:
 		self.skill_level = max(0, min(20, skill_level))
 		self.difficulty_config.skill_level = self.skill_level
 		self.mcts.config.depth = max(1, int(self.depth * self.difficulty_config.get_depth_fraction()))
+		if self.num_simulations is not None:
+			self.mcts.config.num_simulations = self._scaled_simulations(self.num_simulations)
+
+	def _scaled_simulations(self, num_simulations: Optional[int]) -> Optional[int]:
+		"""Scale an optional simulation budget for the configured difficulty."""
+		if num_simulations is None:
+			return None
+		return max(1, int(num_simulations * self.difficulty_config.get_simulation_fraction()))
 
 	@torch.inference_mode()
 	def get_best_move(self, board: chess.Board,
@@ -141,10 +173,16 @@ class InferenceEngine:
 				print(BoardDisplay.render_thoughts(b, root, cur_d, target_d, val))
 			search_callback = default_verbose_callback
 		temp = 0.0 if self.skill_level == 20 else self.difficulty_config.get_temperature_scale()
-		selected_move, _ = self.mcts.get_action_probabilities(
-			board, temp, depth=target_depth, num_simulations=num_simulations, callback=search_callback
-		)
-		self.mcts.config.depth = original_depth
+		try:
+			selected_move, _ = self.mcts.get_action_probabilities(
+				board, temp, depth=target_depth,
+				num_simulations=self._scaled_simulations(
+					num_simulations if num_simulations is not None else self.num_simulations
+				),
+				callback=search_callback, time_limit=time_limit
+			)
+		finally:
+			self.mcts.config.depth = original_depth
 		rand_prob = getattr(self.difficulty_config, 'get_random_move_probability', lambda: 0.0)()
 		if rand_prob > 0 and random.random() < rand_prob:
 			legal_moves = list(board.legal_moves)
@@ -170,11 +208,23 @@ class InferenceEngine:
 		return self.evaluate_board(board)
 
 	@torch.inference_mode()
-	def evaluate_board(self, board: chess.Board) -> PositionEvaluation:
+	def evaluate_board(self, board: chess.Board, time_limit: Optional[float] = None,
+					   num_simulations: Optional[int] = None,
+					   should_stop: Optional[Any] = None) -> PositionEvaluation:
 		"""Evaluate a chess.Board position."""
 		start_time = time.time()
-		visit_dist = self.mcts.search(board, depth=self.depth, num_simulations=self.num_simulations)
-		best_move, policy_vector = self.mcts.get_action_probabilities(board, 0.0, depth=self.depth, num_simulations=self.num_simulations, visit_dist=visit_dist)
+		target_depth = self.mcts.config.depth
+		target_simulations = self._scaled_simulations(
+			num_simulations if num_simulations is not None else self.num_simulations
+		)
+		visit_dist = self.mcts.search(
+			board, depth=target_depth, num_simulations=target_simulations,
+			time_limit=time_limit, should_stop=should_stop
+		)
+		best_move, _ = self.mcts.get_action_probabilities(
+			board, 0.0, depth=target_depth, num_simulations=target_simulations,
+			visit_dist=visit_dist
+		)
 		value = self.mcts.last_root_value
 		pv = [best_move]
 		eval_time = time.time() - start_time

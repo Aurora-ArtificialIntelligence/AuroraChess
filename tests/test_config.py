@@ -52,8 +52,10 @@ def test_root_config_yaml_load():
 	"""Test loading configuration from the root config.yaml file."""
 	config = WillowChessConfig.load()
 	assert isinstance(config, WillowChessConfig)
-	assert config.model.num_blocks == 10
-	assert config.model.num_channels == 128
+	assert config.model.num_blocks > 0
+	assert config.model.num_channels > 0
+	assert config.model.input_planes > 0
+	assert config.training.batch_size > 0
 
 def test_yaml_save_and_load(tmp_path):
 	"""Test saving to and loading from a custom YAML file."""

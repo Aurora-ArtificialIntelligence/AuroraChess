@@ -40,10 +40,26 @@ class Trainer:
 
 	def _create_scheduler(self) -> torch.optim.lr_scheduler.LRScheduler:
 		"""Create the learning rate scheduler."""
-		return torch.optim.lr_scheduler.StepLR(
-			self.optimiser,
-			step_size=self.config.lr_decay_steps if hasattr(self.config, 'lr_decay_steps') else 10000,
-			gamma=0.1
+		schedule = getattr(self.config, 'lr_schedule', 'constant').lower()
+		if schedule == 'constant':
+			return torch.optim.lr_scheduler.LambdaLR(self.optimiser, lr_lambda=lambda _: 1.0)
+		if schedule == 'cosine':
+			return torch.optim.lr_scheduler.CosineAnnealingLR(
+				self.optimiser, T_max=self.config.lr_cosine_t_max
+			)
+		if schedule == 'step':
+			return torch.optim.lr_scheduler.MultiStepLR(
+				self.optimiser,
+				milestones=self.config.lr_step_milestones,
+				gamma=self.config.lr_step_gamma,
+			)
+		from willowchess.errors import ConfigError
+		raise ConfigError(
+			message="Unsupported learning rate schedule in TrainingConfig.",
+			code="ERR-CFG-003",
+			details=f"Received lr_schedule={schedule!r}.",
+			context={"lr_schedule": schedule},
+			resolution="Use one of: cosine, step, or constant.",
 		)
 
 	def train_step(self, batch: tuple[torch.Tensor, torch.Tensor, torch.Tensor], sync_metrics: bool = True) -> dict[str, Any]:
@@ -73,6 +89,7 @@ class Trainer:
 				'total_loss': total_loss.item(),
 				'policy_loss': policy_loss.item(),
 				'value_loss': value_loss.item(),
+				'learning_rate': self.optimiser.param_groups[0]['lr'],
 			}
 		else:
 			return {

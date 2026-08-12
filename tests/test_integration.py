@@ -59,6 +59,19 @@ def test_pipeline_initial_checkpoint_and_generations_flag():
 		assert pipeline.generation == 3
 		assert (ckpt_path / "generation_000002.pt").exists()
 
+def test_pipeline_restores_nested_trainer_state(tmp_path):
+	"""Pipeline resumes the trainer state stored in checkpoint metadata."""
+	config = WillowChessConfig()
+	config.model.num_blocks = 1
+	config.model.num_channels = 8
+	config.mentor.enabled = False
+	config.replay_buffer_dir = str(tmp_path / "buffer")
+	pipeline = TrainingPipeline(config, checkpoint_dir=str(tmp_path), verbose=False)
+	pipeline.trainer.global_step = 17
+	pipeline._save_checkpoint()
+	resumed = TrainingPipeline(config, checkpoint_dir=str(tmp_path), verbose=False)
+	assert resumed.trainer.global_step == 17
+
 def test_mcts_simulations_not_truncated_by_depth():
 	model = create_model(ModelConfig(num_blocks=2, num_channels=16))
 	mcts_config = MCTSConfig(depth=2, num_simulations=50)

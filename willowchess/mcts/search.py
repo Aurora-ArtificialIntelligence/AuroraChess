@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import math
+import time
 import chess
 import torch
 import torch.nn as nn
@@ -119,11 +120,14 @@ class MCTS:
 	def search(self, board: chess.Board, depth: Optional[int] = None,
 			   num_simulations: Optional[int] = None,
 			   add_noise: Optional[bool] = None,
-			   callback: Optional[Any] = None) -> Dict[chess.Move, float]:
+			   callback: Optional[Any] = None,
+			   time_limit: Optional[float] = None,
+			   should_stop: Optional[Any] = None) -> Dict[chess.Move, float]:
 		"""Run MCTS from the given position."""
 		root = MCTSNode()
 		self.last_root_node = root
 		if board.is_game_over(claim_draw=True):
+			self.last_root_value = self._get_terminal_value(board)
 			return {}
 		policy, value = self._evaluate(board)
 		self._expand(root, board, policy)
@@ -133,11 +137,43 @@ class MCTS:
 			self._add_dirichlet_noise(root)
 		target_depth = depth if depth is not None else getattr(self.config, 'depth', 15)
 		max_sims = num_simulations if num_simulations is not None else getattr(self.config, 'num_simulations', None)
+		if target_depth <= 0:
+			from willowchess.errors import MCTSError
+			raise MCTSError(
+				message="MCTS search depth must be positive.",
+				code="ERR-MCT-002",
+				details=f"Received target depth {target_depth}.",
+				context={"depth": target_depth},
+				resolution="Provide a positive search depth.",
+			)
+		if max_sims is not None and max_sims <= 0:
+			from willowchess.errors import MCTSError
+			raise MCTSError(
+				message="MCTS simulation count must be positive when specified.",
+				code="ERR-MCT-002",
+				details=f"Received simulation count {max_sims}.",
+				context={"num_simulations": max_sims},
+				resolution="Provide a positive simulation count or None.",
+			)
+		if time_limit is not None and time_limit < 0:
+			from willowchess.errors import MCTSError
+			raise MCTSError(
+				message="MCTS time limit cannot be negative.",
+				code="ERR-MCT-002",
+				details=f"Received time limit {time_limit} seconds.",
+				context={"time_limit": time_limit},
+				resolution="Provide a non-negative time limit or None.",
+			)
 		max_sim_cap = max_sims if max_sims is not None else 2000
 		sim_i = 0
+		start_time = time.perf_counter()
 		current_max_depth = root.depth
 		scratch_board = board.copy()
 		while True:
+			if should_stop is not None and should_stop():
+				break
+			if time_limit is not None and time.perf_counter() - start_time >= time_limit:
+				break
 			if max_sims is not None and sim_i >= max_sims:
 				break
 			if sim_i >= max_sim_cap:
@@ -163,7 +199,8 @@ class MCTS:
 					node.terminal_value = value
 				else:
 					policy, value = self._evaluate(scratch_board)
-					self._expand(node, scratch_board, policy)
+					if not node.is_expanded() and node.depth < target_depth:
+						self._expand(node, scratch_board, policy)
 			self._backpropagate(search_path, value)
 			for _ in range(moves_pushed):
 				scratch_board.pop()
@@ -176,19 +213,29 @@ class MCTS:
 	def search_with_value(self, board: chess.Board, depth: Optional[int] = None,
 						  num_simulations: Optional[int] = None,
 						  add_noise: Optional[bool] = None,
-						  callback: Optional[Any] = None) -> Tuple[Dict[chess.Move, float], float]:
+						  callback: Optional[Any] = None,
+						  time_limit: Optional[float] = None,
+						  should_stop: Optional[Any] = None) -> Tuple[Dict[chess.Move, float], float]:
 		"""Run MCTS search and return both visit distribution and root evaluation value."""
-		visit_dist = self.search(board, depth=depth, num_simulations=num_simulations, add_noise=add_noise, callback=callback)
+		visit_dist = self.search(
+			board, depth=depth, num_simulations=num_simulations, add_noise=add_noise,
+			callback=callback, time_limit=time_limit, should_stop=should_stop
+		)
 		return visit_dist, getattr(self, 'last_root_value', 0.0)
 
 	def get_action_probabilities(self, board: chess.Board, temperature: float = 1.0,
 								 depth: Optional[int] = None,
 								 num_simulations: Optional[int] = None,
 								 callback: Optional[Any] = None,
-								 visit_dist: Optional[Dict[chess.Move, float]] = None) -> Tuple[chess.Move, torch.Tensor]:
+								 visit_dist: Optional[Dict[chess.Move, float]] = None,
+								 time_limit: Optional[float] = None,
+								 should_stop: Optional[Any] = None) -> Tuple[chess.Move, torch.Tensor]:
 		"""Run MCTS and select a move with temperature."""
 		if visit_dist is None:
-			visit_dist = self.search(board, depth=depth, num_simulations=num_simulations, callback=callback)
+			visit_dist = self.search(
+				board, depth=depth, num_simulations=num_simulations, callback=callback,
+				time_limit=time_limit, should_stop=should_stop
+			)
 		if not visit_dist:
 			policy_vector = torch.zeros(self.move_encoder.policy_size, dtype=torch.float32)
 			return list(board.legal_moves)[0] if board.legal_moves else chess.Move.null(), policy_vector

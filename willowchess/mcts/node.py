@@ -52,11 +52,13 @@ class MCTSNode:
 		best_score = -float('inf')
 		best_move = None
 		best_child = None
-		parent_visits = max(1, self.visit_count - 1)
+		parent_visits = max(1, self.visit_count)
 		exploration_factor = c_puct * math.sqrt(parent_visits)
 		for move, child in self.children.items():
 			if child.visit_count > 0:
-				q = child.total_value / child.visit_count
+				# Values are recorded from the perspective of the player to move at
+				# each node. A child therefore represents the opponent's perspective.
+				q = -child.total_value / child.visit_count
 			else:
 				q = fpu_value
 			u = exploration_factor * child.prior / (1 + child.visit_count)

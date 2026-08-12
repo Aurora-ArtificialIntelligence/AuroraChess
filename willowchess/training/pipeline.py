@@ -82,7 +82,9 @@ class TrainingPipeline:
 			persist_dir=str(Path(getattr(config, 'replay_buffer_dir', 'replay_buffer')) / self.model_location.name)
 		)
 		self.trainer = Trainer(self.challenger_model, config.training, self.device_manager)
-		self.mentor = StockfishMentor(config.mentor, self.board_encoder, self.move_encoder) if self.variant and self.variant.stockfish_supported else None
+		self.mentor = StockfishMentor(config.mentor, self.board_encoder, self.move_encoder) if (
+			self.variant and self.variant.stockfish_supported and config.mentor.enabled
+		) else None
 		self.evaluator = ModelEvaluator(
 			config.evaluation, self.board_encoder, self.move_encoder, self.device_manager.device, self.runtime_variant
 		) if self.variant and self.variant.stockfish_supported else None
@@ -124,8 +126,14 @@ class TrainingPipeline:
 			)
 		self.champion_model.load_state_dict(model_state)
 		self.challenger_model.load_state_dict(model_state)
-		if 'trainer_state' in state:
-			self.trainer.load_state(state['trainer_state'])
+		extra = state.get('extra', {})
+		trainer_state = state.get('trainer_state')
+		if trainer_state is None and isinstance(extra, dict):
+			trainer_state = extra.get('trainer_state')
+		if trainer_state is not None:
+			self.trainer.load_state(trainer_state)
+		elif 'optimiser_state_dict' in state:
+			self.trainer.optimiser.load_state_dict(state['optimiser_state_dict'])
 		self.replay_buffer.load()
 		return True
 
@@ -150,6 +158,8 @@ class TrainingPipeline:
 
 	def run(self, num_generations: Optional[int] = None) -> None:
 		"""Run training."""
+		if num_generations is not None and num_generations <= 0:
+			return
 		self._running = True
 		signal.signal(signal.SIGINT, self._handle_signal)
 		signal.signal(signal.SIGTERM, self._handle_signal)
@@ -297,6 +307,8 @@ class AllVariantTrainingPipeline:
 
 	def run(self, num_generations: Optional[int] = None) -> None:
 		"""Run scheduled variant generations while keeping dashboard state shared."""
+		if num_generations is not None and num_generations <= 0:
+			return
 		self._running = True
 		self._total_generations = num_generations
 		self.monitor.start()

@@ -32,6 +32,9 @@ class StockfishMentor:
 
 	def _init_stockfish(self, config: MentorConfig) -> Optional[chess.engine.SimpleEngine]:
 		"""Initialise the Stockfish engine process."""
+		if not config.enabled:
+			logger.info("Stockfish mentor disabled by configuration.")
+			return None
 		stockfish_path = getattr(config, 'stockfish_path', None) or 'stockfish'
 		if stockfish_path == 'stockfish' or not os.path.exists(stockfish_path):
 			found_path = shutil.which('stockfish')
@@ -42,9 +45,6 @@ class StockfishMentor:
 				return None
 		try:
 			engine = chess.engine.SimpleEngine.popen_uci(stockfish_path)
-			threads = getattr(config, 'threads', 1)
-			hash_size = getattr(config, 'hash', 16)
-			engine.configure({"Threads": threads, "Hash": hash_size})
 			logger.info("Successfully initialised Stockfish mentor at %s", stockfish_path)
 			return engine
 		except Exception as e:

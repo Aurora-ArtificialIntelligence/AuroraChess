@@ -122,37 +122,46 @@ class UCIEngine:
 			value_idx = tokens.index("value") + 1
 			name = " ".join(tokens[name_idx:value_idx-1])
 			val_str = " ".join(tokens[value_idx:])
-			if name in self.options:
-				opt = self.options[name]
-				if opt.type == 'spin':
-					opt.value = int(val_str)
-				else:
-					opt.value = val_str
-				if self.engine is not None:
-					if name == 'SkillLevel':
-						self.engine.set_difficulty(int(val_str))
-					elif name == 'Depth':
-						self.engine.depth = int(val_str)
-						if self.engine.skill_level == 20:
-							self.engine.mcts.config.depth = int(val_str)
-					elif name == 'NumSimulations':
-						self.engine.num_simulations = int(val_str)
-						if self.engine.skill_level == 20:
-							self.engine.mcts.config.num_simulations = int(val_str)
-					elif name == 'Threads':
-						threads_val = int(val_str)
-						self.engine.device_manager.optimise_for_inference(threads_val)
-					elif name == 'Variant':
-						self.engine = None
-						self.board = get_variant(val_str).create_board()
-						if self.options['ModelPath'].value == 'models/standard/best.pt':
-							self.options['ModelPath'].value = str(ModelStore().resolve(val_str).best_checkpoint)
-				if name == 'Variant' and self.engine is None:
-					self.board = get_variant(val_str).create_board()
-					if self.options['ModelPath'].value == 'models/standard/best.pt':
-						self.options['ModelPath'].value = str(ModelStore().resolve(val_str).best_checkpoint)
+		except (IndexError, ValueError):
+			self._send("info string [ERR-INF-002] Invalid setoption command.")
+			return
+		opt = self.options.get(name)
+		if opt is None:
+			self._send(f"info string [ERR-INF-002] Unknown option: {name}.")
+			return
+		try:
+			value: Any = int(val_str) if opt.type == 'spin' else val_str
 		except ValueError:
-			pass
+			self._send(f"info string [ERR-INF-002] Invalid value for {name}: {val_str}.")
+			return
+		if opt.type == 'spin' and (opt.min_val is not None and value < opt.min_val or opt.max_val is not None and value > opt.max_val):
+			self._send(f"info string [ERR-INF-002] Value for {name} is out of range.")
+			return
+		if opt.type == 'combo' and opt.options is not None and value not in opt.options:
+			self._send(f"info string [ERR-INF-002] Unsupported value for {name}: {value}.")
+			return
+		opt.value = value
+		if name == 'Variant':
+			self.engine = None
+			self.board = get_variant(value).create_board()
+			if self.options['ModelPath'].value == 'models/standard/best.pt':
+				self.options['ModelPath'].value = str(ModelStore().resolve(value).best_checkpoint)
+			return
+		if name == 'ModelPath':
+			self.engine = None
+			return
+		if self.engine is None:
+			return
+		if name == 'SkillLevel':
+			self.engine.set_difficulty(value)
+		elif name == 'Depth':
+			self.engine.depth = value
+			self.engine.set_difficulty(self.engine.skill_level)
+		elif name == 'NumSimulations':
+			self.engine.num_simulations = value
+			self.engine.set_difficulty(self.engine.skill_level)
+		elif name == 'Threads':
+			self.engine.device_manager.optimise_for_inference(value)
 
 	def _cmd_ucinewgame(self, tokens: List[str]) -> None:
 		self.board = get_variant(self.options['Variant'].value).create_board()
@@ -184,6 +193,9 @@ class UCIEngine:
 	def _cmd_go(self, tokens: List[str]) -> None:
 		if self.engine is None:
 			self._load_engine()
+		if self.search_thread is not None and self.search_thread.is_alive():
+			self.stop_search.set()
+			self.search_thread.join(timeout=5.0)
 		self.stop_search.clear()
 		movetime = None
 		nodes = None
@@ -194,11 +206,27 @@ class UCIEngine:
 			if "nodes" in tokens:
 				idx = tokens.index("nodes")
 				nodes = int(tokens[idx+1])
+			if movetime is None:
+				clock_key = "wtime" if self.board.turn == chess.WHITE else "btime"
+				increment_key = "winc" if self.board.turn == chess.WHITE else "binc"
+				if clock_key in tokens:
+					idx = tokens.index(clock_key)
+					remaining_ms = int(tokens[idx + 1])
+					increment_ms = 0
+					if increment_key in tokens:
+						increment_idx = tokens.index(increment_key)
+						increment_ms = int(tokens[increment_idx + 1])
+					movetime = max(0.001, (remaining_ms / 30 + increment_ms * 0.8) / 1000.0)
 		except (ValueError, IndexError):
-			pass
+			self._send("info string [ERR-INF-002] Invalid go time or node limit.")
+			return
+		if nodes is not None and nodes <= 0 or movetime is not None and movetime < 0:
+			self._send("info string [ERR-INF-002] Go limits must be positive.")
+			return
 		self.search_thread = threading.Thread(
 			target=self._search_worker,
-			args=(self.board.copy(), movetime, nodes)
+			args=(self.board.copy(), movetime, nodes),
+			daemon=True,
 		)
 		self.search_thread.start()
 
@@ -206,7 +234,10 @@ class UCIEngine:
 		if self.engine is None:
 			return
 		try:
-			eval_res = self.engine.evaluate_board(board)
+			eval_res = self.engine.evaluate_board(
+				board, time_limit=time_limit, num_simulations=nodes,
+				should_stop=self.stop_search.is_set
+			)
 			best_move = eval_res.best_move
 			score_cp = int(eval_res.value * 100)
 			n_nodes = eval_res.nodes_searched

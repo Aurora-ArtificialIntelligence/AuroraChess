@@ -122,10 +122,18 @@ class ModelStore:
 		requested = (name or "standard").strip()
 		variant = _ALIASES.get(requested.lower())
 		if variant is None:
+			if not requested or requested in {".", ".."} or Path(requested).name != requested or "\\" in requested:
+				from willowchess.errors import ConfigError
+				raise ConfigError(
+					message=f"Invalid custom model name '{name}'.",
+					code="ERR-CFG-006",
+					details="Custom model names must be a single directory name without path separators.",
+					context={"name": name},
+					resolution="Use a simple model name such as 'practice' or 'opening-lab'.",
+				)
 			custom_path = self.root / "custom" / requested
 			if not create and not custom_path.is_dir():
 				get_variant(requested)
-				raise AssertionError("get_variant() should reject an unknown custom model name.")
 			if create:
 				custom_path.mkdir(parents=True, exist_ok=True)
 			return ModelLocation(requested, custom_path, True, None)

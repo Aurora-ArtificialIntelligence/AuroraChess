@@ -5,6 +5,7 @@ import io
 import torch
 import chess
 import chess.pgn
+from torch.optim.lr_scheduler import CosineAnnealingLR, LambdaLR, MultiStepLR
 from willowchess.model import create_model
 from willowchess.training.trainer import Trainer
 from willowchess.config.device import DeviceManager
@@ -31,6 +32,13 @@ def test_trainer_train_step():
 	assert "policy_loss" in stats
 	assert "value_loss" in stats
 	assert stats["total_loss"] >= 0.0
+
+def test_trainer_uses_configured_learning_rate_schedule():
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	device_manager = DeviceManager("cpu")
+	assert isinstance(Trainer(model, TrainingConfig(lr_schedule="cosine"), device_manager).scheduler, CosineAnnealingLR)
+	assert isinstance(Trainer(model, TrainingConfig(lr_schedule="step"), device_manager).scheduler, MultiStepLR)
+	assert isinstance(Trainer(model, TrainingConfig(lr_schedule="constant"), device_manager).scheduler, LambdaLR)
 
 def test_human_game_processor():
 	board_encoder = BoardEncoder()

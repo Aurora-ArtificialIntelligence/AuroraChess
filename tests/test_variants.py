@@ -38,6 +38,8 @@ def test_model_store_uses_builtins_before_custom_models(tmp_path):
 	assert custom.path == tmp_path / "custom" / "practice"
 	with pytest.raises(ValueError):
 		store.resolve("missing-custom")
+	with pytest.raises(ValueError):
+		store.resolve("../../outside", create=True)
 
 def test_all_training_sampler_uses_central_descending_weights(monkeypatch):
 	"""The all scheduler exposes its prioritised weights in one registry call."""
