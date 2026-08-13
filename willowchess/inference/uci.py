@@ -4,11 +4,15 @@ from __future__ import annotations
 import os
 import sys
 import chess
+import logging
 import threading
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
 from willowchess.inference.engine import InferenceEngine
 from willowchess.variants import ModelStore, built_in_variants, get_variant
+from willowchess.logging import log_event
+
+logger = logging.getLogger(__name__)
 
 # -------------------------------------------------------------------------
 # UCI Option Data Container
@@ -77,8 +81,15 @@ class UCIEngine:
 				self._handle_command(line)
 			except EOFError:
 				break
-			except Exception:
-				pass
+			except (OSError, RuntimeError, TypeError, ValueError):
+				log_event(
+					logger,
+					logging.ERROR,
+					"uci.command_failed",
+					"Unhandled UCI command processing failure.",
+					exc_info=True,
+					error_code="ERR-INF-002",
+				)
 
 	def _send(self, msg: str) -> None:
 		"""Send a message to stdout."""
@@ -90,6 +101,14 @@ class UCIEngine:
 		if not tokens:
 			return
 		cmd = tokens[0]
+		log_event(
+			logger,
+			logging.DEBUG,
+			"uci.command_received",
+			"Received UCI command.",
+			command=cmd,
+			arguments=tokens[1:],
+		)
 		handlers = {
 			'uci': self._cmd_uci,
 			'isready': self._cmd_isready,
@@ -189,6 +208,15 @@ class UCIEngine:
 					self.board.push_uci(move_str)
 				except ValueError:
 					pass
+		log_event(
+			logger,
+			logging.DEBUG,
+			"uci.position_updated",
+			"Updated UCI board position.",
+			fen=self.board.fen(),
+			move_count=len(self.board.move_stack),
+			variant=self.options['Variant'].value,
+		)
 
 	def _cmd_go(self, tokens: List[str]) -> None:
 		if self.engine is None:

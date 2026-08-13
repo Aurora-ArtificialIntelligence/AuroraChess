@@ -9,12 +9,28 @@ from pathlib import Path
 from typing import Optional, Any
 from willowchess.cli.gui import TerminalChessGUI
 from willowchess.cli.display import BoardDisplay
+from willowchess.logging import LoggingSession, configure_logging, log_event
 
-def setup_logging() -> None:
-	"""Configure basic logging for the CLI."""
-	logging.basicConfig(
-		level=logging.INFO,
-		format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+logger = logging.getLogger(__name__)
+
+def setup_logging(
+	log_directory: str | Path | None = None,
+	*,
+	log_level: str = 'DEBUG',
+	console_log_level: str = 'INFO',
+	console_enabled: bool = True,
+) -> LoggingSession:
+	"""Configure persistent diagnostics for the CLI.
+
+	Examples:
+		setup_logging('logs', log_level='DEBUG')
+	"""
+	return configure_logging(
+		log_directory,
+		file_level=log_level,
+		console_level=console_log_level,
+		console_enabled=console_enabled,
+		force=True,
 	)
 
 def load_engine(model_path: str, device: str, difficulty: int = 20, depth: int = 15,
@@ -207,7 +223,6 @@ def print_startup_banner() -> None:
 
 def main() -> None:
 	"""Main CLI entry point."""
-	setup_logging()
 	parser = argparse.ArgumentParser(
 		prog='willowchess',
 		description=(
@@ -263,6 +278,44 @@ def main() -> None:
 			"  willowchess evaluate models/gen_10.pt models/gen_20.pt --games 20 --depth 15\n"
 			"  willowchess info --model models/best.pt\n\n"
 			"Use \"willowchess <command> --help\" for detailed information on specific flags."
+		)
+	)
+	parser.add_argument(
+		'--log-dir',
+		type=str,
+		default=None,
+		metavar='PATH',
+		help=(
+			"Directory containing session-scoped JSONL diagnostic traces.\n"
+			"  - What it does: Persists exhaustive structured events and a session manifest for later analysis.\n"
+			"  - Accepted values: Writable directory path, or omitted to use WILLOWCHESS_LOG_DIR or logs/.\n"
+			"  - Default: None (WILLOWCHESS_LOG_DIR or \"logs\")."
+		)
+	)
+	parser.add_argument(
+		'--log-level',
+		type=str,
+		default='DEBUG',
+		choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
+		metavar='LEVEL',
+		help=(
+			"Minimum severity saved to the JSONL diagnostic trace.\n"
+			"  - What it does: Controls persisted diagnostic detail; DEBUG records the fullest trace.\n"
+			"  - Accepted values: DEBUG, INFO, WARNING, ERROR, or CRITICAL.\n"
+			"  - Default: \"DEBUG\"."
+		)
+	)
+	parser.add_argument(
+		'--console-log-level',
+		type=str,
+		default='INFO',
+		choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
+		metavar='LEVEL',
+		help=(
+			"Minimum severity displayed in the human-readable console log.\n"
+			"  - What it does: Limits terminal diagnostics without reducing the persistent JSONL trace.\n"
+			"  - Accepted values: DEBUG, INFO, WARNING, ERROR, or CRITICAL.\n"
+			"  - Default: \"INFO\"."
 		)
 	)
 	subparsers = parser.add_subparsers(
@@ -727,6 +780,22 @@ def main() -> None:
 		)
 	)
 	args = parser.parse_args()
+	session = setup_logging(
+		args.log_dir,
+		log_level=args.log_level,
+		console_log_level=args.console_log_level,
+		console_enabled=args.command != 'uci',
+	)
+	log_event(
+		logger,
+		logging.INFO,
+		"cli.command_received",
+		"Received WillowChess CLI command.",
+		command=args.command,
+		arguments=vars(args),
+		log_session_id=session.session_id,
+		log_events_path=session.events_path,
+	)
 	if args.command is None:
 		parser.print_help()
 		return
@@ -745,7 +814,15 @@ def main() -> None:
 
 def main_uci() -> None:
 	"""Direct entry point for UCI mode (useful for chess GUIs like Knights)."""
-	setup_logging()
+	session = setup_logging(console_enabled=False)
+	log_event(
+		logger,
+		logging.INFO,
+		"uci.server_started",
+		"Starting UCI server with stdout reserved for protocol messages.",
+		log_session_id=session.session_id,
+		log_events_path=session.events_path,
+	)
 	handle_uci(argparse.Namespace())
 
 if __name__ == '__main__':

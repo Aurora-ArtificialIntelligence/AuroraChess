@@ -16,6 +16,7 @@ from willowchess.model.network import ChessNetwork
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.mcts.search import MCTS
 from willowchess.variants import VariantDefinition, get_variant
+from willowchess.logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +170,18 @@ class InferenceEngine:
 					   verbose: bool = False,
 					   callback: Optional[Any] = None) -> chess.Move:
 		"""Get the best move for the current position."""
+		log_event(
+			logger,
+			logging.DEBUG,
+			"inference.move_search_started",
+			"Starting inference move search.",
+			fen=board.fen(),
+			variant=self.variant.name,
+			requested_depth=depth,
+			requested_simulations=num_simulations,
+			time_limit_seconds=time_limit,
+			skill_level=self.skill_level,
+		)
 		target_depth = depth if depth is not None else self.mcts.config.depth
 		original_depth = self.mcts.config.depth
 		self.mcts.config.depth = target_depth
@@ -193,7 +206,24 @@ class InferenceEngine:
 		if rand_prob > 0 and random.random() < rand_prob:
 			legal_moves = list(board.legal_moves)
 			if legal_moves:
-				return random.choice(legal_moves)
+				random_move = random.choice(legal_moves)
+				log_event(
+					logger,
+					logging.DEBUG,
+					"inference.random_move_selected",
+					"Selected deliberate difficulty-limited random move.",
+					move=random_move.uci(),
+					random_move_probability=rand_prob,
+				)
+				return random_move
+		log_event(
+			logger,
+			logging.DEBUG,
+			"inference.move_search_completed",
+			"Completed inference move search.",
+			move=selected_move.uci(),
+			root_centipawns=getattr(self.mcts, 'last_root_centipawns', None),
+		)
 		return selected_move
 
 	@torch.inference_mode()
@@ -219,6 +249,16 @@ class InferenceEngine:
 					   should_stop: Optional[Any] = None) -> PositionEvaluation:
 		"""Evaluate a chess.Board position."""
 		start_time = time.time()
+		log_event(
+			logger,
+			logging.DEBUG,
+			"inference.position_evaluation_started",
+			"Starting position evaluation.",
+			fen=board.fen(),
+			variant=self.variant.name,
+			time_limit_seconds=time_limit,
+			requested_simulations=num_simulations,
+		)
 		target_depth = self.mcts.config.depth
 		target_simulations = self._scaled_simulations(
 			num_simulations if num_simulations is not None else self.num_simulations
@@ -237,7 +277,7 @@ class InferenceEngine:
 		root_node = getattr(self.mcts, 'last_root_node', None)
 		reached_depth = root_node.get_max_depth() if root_node else 0
 		nodes_cnt = root_node.visit_count if root_node else 0
-		return PositionEvaluation(
+		evaluation = PositionEvaluation(
 			centipawns=centipawns,
 			win_probability=(centipawns_to_value(centipawns) + 1) / 2.0,
 			best_move=best_move,
@@ -247,6 +287,19 @@ class InferenceEngine:
 			nodes_searched=nodes_cnt,
 			evaluation_time=eval_time
 		)
+		log_event(
+			logger,
+			logging.DEBUG,
+			"inference.position_evaluation_completed",
+			"Completed position evaluation.",
+			fen=board.fen(),
+			best_move=best_move.uci(),
+			centipawns=centipawns,
+			nodes_searched=nodes_cnt,
+			reached_depth=reached_depth,
+			duration_seconds=round(eval_time, 6),
+		)
+		return evaluation
 
 	@torch.inference_mode()
 	def get_raw_evaluation(self, board: chess.Board) -> Tuple[Dict[chess.Move, float], float]:

@@ -19,6 +19,7 @@
   - [6. Benchmarking & Diagnostics](#6-benchmarking--diagnostics)
 - [Configuration System](#configuration-system)
 - [Error Handling & Diagnostics](#error-handling--diagnostics)
+- [Logging & Traceability](#logging--traceability)
 - [Testing & Quality Assurance](#testing--quality-assurance)
 - [Licence](#licence)
 
@@ -226,6 +227,26 @@ All runtime exceptions derive from `WillowChessError` in `willowchess/errors.py`
 | `ERR-EVL` | `willowchess.evaluation` | Elo evaluation & engine benchmarks |
 | `ERR-DIS` | `willowchess.distributed` | Cluster worker synchronisation |
 | `ERR-CLI` | `willowchess.cli` | CLI parsing & terminal display |
+
+---
+
+## Logging & Traceability
+
+Every CLI and UCI session writes an LLM-oriented, newline-delimited JSON trace. The default location is `logs/sessions/<session-id>/`, with one `events.jsonl` event stream and a `session.json` manifest. The log directory is excluded from version control.
+
+Each event is self-contained and includes a schema version, UTC timestamp, ordered event ID, parent event ID, session ID, operation ID, severity, source file/line/function, process and thread identity, event name, human-readable message, and structured data. Exceptions additionally contain their type, message, traceback, and WillowChess error-card fields where present. This makes a single log directly usable as context for an LLM or as input to conventional JSON tooling.
+
+Existing calls to Python's standard `logging` library are persisted automatically. Core paths also produce detailed named events for MCTS position evaluations and searches, self-play games and moves, training steps, and inference requests. Values with keys such as `token`, `password`, `secret`, or `api_key` are redacted before they reach disk.
+
+```bash
+# Persist full DEBUG diagnostics to a chosen location
+willowchess --log-dir /var/tmp/willowchess-logs --log-level DEBUG train --generations 1
+
+# Keep a quiet terminal while retaining the full JSONL trace
+willowchess --console-log-level WARNING analyse "<fen>"
+```
+
+`WILLOWCHESS_LOG_DIR`, `WILLOWCHESS_LOG_LEVEL`, and `WILLOWCHESS_CONSOLE_LOG_LEVEL` provide environment-level defaults for library callers. UCI mode reserves stdout for protocol messages and writes diagnostics only to the persistent trace.
 
 ---
 

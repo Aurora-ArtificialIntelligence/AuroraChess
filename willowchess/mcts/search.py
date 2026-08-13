@@ -5,13 +5,17 @@ import math
 import time
 import chess
 import torch
+import logging
 import torch.nn as nn
 import torch.nn.functional as F
 from typing import Any, Dict, List, Tuple, Optional
 from willowchess.config import MCTSConfig
 from willowchess.score import MATE_CENTIPAWNS, centipawns_to_value
 from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.logging import log_event
 from .node import MCTSNode
+
+logger = logging.getLogger(__name__)
 
 # -------------------------------------------------------------------------
 # MCTS Search Engine
@@ -37,6 +41,7 @@ class MCTS:
 	@torch.inference_mode()
 	def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float, float]:
 		"""Evaluate a board position using the neural network."""
+		start_time = time.perf_counter()
 		if self.network is None:
 			from willowchess.errors import MCTSError
 			raise MCTSError(
@@ -60,7 +65,19 @@ class MCTS:
 		logits = torch.where(mask > 0, logits, self.neg_inf)
 		policy = F.softmax(logits, dim=0)
 		centipawns = value_tensor.item()
-		return policy.cpu(), centipawns_to_value(centipawns), centipawns
+		value = centipawns_to_value(centipawns)
+		log_event(
+			logger,
+			logging.DEBUG,
+			"mcts.position_evaluated",
+			"Neural network evaluated MCTS position.",
+			fen=board.fen(),
+			legal_move_count=int(mask.sum().item()),
+			centipawns=centipawns,
+			value=value,
+			duration_seconds=round(time.perf_counter() - start_time, 6),
+		)
+		return policy.cpu(), value, centipawns
 
 	def _expand(self, node: MCTSNode, board: chess.Board, policy: torch.Tensor) -> None:
 		"""Expand a node in the MCTS tree."""
@@ -125,11 +142,21 @@ class MCTS:
 			   time_limit: Optional[float] = None,
 			   should_stop: Optional[Any] = None) -> Dict[chess.Move, float]:
 		"""Run MCTS from the given position."""
+		search_started = time.perf_counter()
 		root = MCTSNode()
 		self.last_root_node = root
 		if board.is_game_over(claim_draw=True):
 			self.last_root_value = self._get_terminal_value(board)
 			self.last_root_centipawns = self.last_root_value * MATE_CENTIPAWNS
+			log_event(
+				logger,
+				logging.DEBUG,
+				"mcts.search_terminal_position",
+				"MCTS search skipped because the position is terminal.",
+				fen=board.fen(),
+				value=self.last_root_value,
+				centipawns=self.last_root_centipawns,
+			)
 			return {}
 		policy, value, centipawns = self._evaluate(board)
 		self._expand(root, board, policy)
@@ -168,18 +195,36 @@ class MCTS:
 				resolution="Provide a non-negative time limit or None.",
 			)
 		max_sim_cap = max_sims if max_sims is not None else 2000
+		log_event(
+			logger,
+			logging.DEBUG,
+			"mcts.search_started",
+			"Starting MCTS search.",
+			fen=board.fen(),
+			depth=target_depth,
+			max_simulations=max_sims,
+			time_limit_seconds=time_limit,
+			add_noise=should_add_noise,
+			root_centipawns=centipawns,
+			root_legal_moves=len(root.children),
+		)
 		sim_i = 0
 		start_time = time.perf_counter()
 		current_max_depth = root.depth
 		scratch_board = board.copy()
+		stop_reason = "simulation_cap"
 		while True:
 			if should_stop is not None and should_stop():
+				stop_reason = "external_stop"
 				break
 			if time_limit is not None and time.perf_counter() - start_time >= time_limit:
+				stop_reason = "time_limit"
 				break
 			if max_sims is not None and sim_i >= max_sims:
+				stop_reason = "requested_simulations"
 				break
 			if sim_i >= max_sim_cap:
+				stop_reason = "safety_simulation_cap"
 				break
 			sim_i += 1
 			node = root
@@ -211,7 +256,22 @@ class MCTS:
 				callback(board, root, current_max_depth, target_depth, self.last_root_centipawns)
 		if callback:
 			callback(board, root, current_max_depth, target_depth, self.last_root_centipawns)
-		return self._get_visit_distribution(root)
+		visit_distribution = self._get_visit_distribution(root)
+		top_moves = sorted(visit_distribution.items(), key=lambda item: item[1], reverse=True)[:5]
+		log_event(
+			logger,
+			logging.DEBUG,
+			"mcts.search_completed",
+			"Completed MCTS search.",
+			fen=board.fen(),
+			simulations=sim_i,
+			max_depth=current_max_depth,
+			root_visits=root.visit_count,
+			stop_reason=stop_reason,
+			duration_seconds=round(time.perf_counter() - search_started, 6),
+			top_moves=[{"move": move.uci(), "visit_probability": probability} for move, probability in top_moves],
+		)
+		return visit_distribution
 
 	def search_with_value(self, board: chess.Board, depth: Optional[int] = None,
 						  num_simulations: Optional[int] = None,

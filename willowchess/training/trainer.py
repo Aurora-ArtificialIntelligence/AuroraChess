@@ -3,12 +3,16 @@
 from __future__ import annotations
 import torch
 import torch.nn.functional as F
+import logging
 from typing import Optional, Any
 from willowchess.config import TrainingConfig
 from willowchess.model.network import ChessNetwork
 from willowchess.config.device import DeviceManager
 from willowchess.score import centipawns_to_value_tensor
 from willowchess.self_play.replay_buffer import ReplayBuffer
+from willowchess.logging import log_event
+
+logger = logging.getLogger(__name__)
 
 # -------------------------------------------------------------------------
 # Trainer Subsystem
@@ -89,13 +93,34 @@ class Trainer:
 		self.scheduler.step()
 		self.global_step += 1
 		if sync_metrics:
-			return {
+			metrics: dict[str, Any] = {
 				'total_loss': total_loss.item(),
 				'policy_loss': policy_loss.item(),
 				'value_loss': value_loss.item(),
 				'learning_rate': self.optimiser.param_groups[0]['lr'],
 			}
+			log_event(
+				logger,
+				logging.DEBUG,
+				"training.step_completed",
+				"Completed neural network training step.",
+				global_step=self.global_step,
+				batch_size=boards.size(0),
+				device=str(self.device),
+				metrics=metrics,
+			)
+			return metrics
 		else:
+			log_event(
+				logger,
+				logging.DEBUG,
+				"training.step_completed",
+				"Completed neural network training step; metrics remain on the training device.",
+				global_step=self.global_step,
+				batch_size=boards.size(0),
+				device=str(self.device),
+				metrics_synchronised=False,
+			)
 			return {
 				'total_loss': total_loss.detach(),
 				'policy_loss': policy_loss.detach(),
@@ -110,7 +135,18 @@ class Trainer:
 		)
 		batch_size = getattr(self.config, 'batch_size', 256)
 		if replay_buffer.size == 0:
+			log_event(logger, logging.WARNING, "training.buffer_empty", "Skipped training because replay buffer is empty.")
 			return {'total_loss': 0.0, 'policy_loss': 0.0, 'value_loss': 0.0}
+		log_event(
+			logger,
+			logging.INFO,
+			"training.buffer_started",
+			"Starting replay-buffer training pass.",
+			global_step=self.global_step,
+			replay_buffer_size=replay_buffer.size,
+			steps=steps,
+			batch_size=batch_size,
+		)
 		total_loss_sum = torch.zeros((), device=self.device)
 		policy_loss_sum = torch.zeros((), device=self.device)
 		value_loss_sum = torch.zeros((), device=self.device)
@@ -121,11 +157,21 @@ class Trainer:
 			policy_loss_sum += step_metrics['policy_loss']
 			value_loss_sum += step_metrics['value_loss']
 		divisor = max(1, steps)
-		return {
+		metrics = {
 			'total_loss': (total_loss_sum / divisor).item(),
 			'policy_loss': (policy_loss_sum / divisor).item(),
 			'value_loss': (value_loss_sum / divisor).item()
 		}
+		log_event(
+			logger,
+			logging.INFO,
+			"training.buffer_completed",
+			"Completed replay-buffer training pass.",
+			global_step=self.global_step,
+			steps=steps,
+			metrics=metrics,
+		)
+		return metrics
 
 	def train_on_human_game(self, samples: list[Any]) -> dict[str, float]:
 		"""Train on samples from a human game (immediate update)."""

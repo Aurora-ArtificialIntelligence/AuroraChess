@@ -13,6 +13,7 @@ dist/
 .mypy_cache/
 .coverage
 htmlcov/
+logs/
 data/human_games/
 data/replay_buffer/
 models/*
