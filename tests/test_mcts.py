@@ -90,3 +90,20 @@ def test_mcts_records_value_for_terminal_root():
 	assert board.is_game_over(claim_draw=True)
 	assert mcts.search(board) == {}
 	assert mcts.last_root_value == -1.0
+
+def test_mcts_search_many_preserves_order_and_legal_policies():
+	"""Batched leaf inference keeps separate trees and valid move distributions."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	mcts = MCTS(
+		model, MCTSConfig(num_simulations=3, add_noise=False), BoardEncoder(), MoveEncoder(), torch.device("cpu")
+	)
+	first_board = chess.Board()
+	second_board = chess.Board()
+	second_board.push_uci("e2e4")
+	visit_distributions = mcts.search_many([first_board, second_board], add_noise=False)
+	assert len(visit_distributions) == 2
+	for board, visit_distribution, root in zip([first_board, second_board], visit_distributions, mcts.last_root_nodes):
+		assert visit_distribution
+		assert all(move in board.legal_moves for move in visit_distribution)
+		assert abs(sum(visit_distribution.values()) - 1.0) < 1e-4
+		assert root.visit_count == 3

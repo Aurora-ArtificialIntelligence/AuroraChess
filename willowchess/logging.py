@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import tempfile
 import traceback
 import uuid
 from contextlib import contextmanager
@@ -18,7 +19,6 @@ from time import perf_counter
 from typing import Any, Generator, Mapping, Optional
 
 _SCHEMA_VERSION = "willowchess.log.v1"
-_DEFAULT_LOG_DIRECTORY = "logs"
 _DEFAULT_FILE_LEVEL = "DEBUG"
 _DEFAULT_CONSOLE_LEVEL = "INFO"
 _MAX_VALUE_LENGTH = 4_096
@@ -147,6 +147,16 @@ def _level(value: str | int) -> int:
 	return level
 
 
+def _default_log_directory() -> Path:
+	"""Return the user-specific default directory for persistent diagnostics."""
+	return Path.home() / "WillowChess" / "logs"
+
+
+def _temporary_log_directory() -> Path:
+	"""Return the fallback directory when the user state directory is unavailable."""
+	return Path(tempfile.gettempdir()) / "willowchess" / "logs"
+
+
 def _session_directory(log_directory: Path, session_id: str) -> Path:
 	"""Create and return the session-scoped directory used for persistent traces."""
 	directory = log_directory / "sessions" / session_id
@@ -167,12 +177,21 @@ def configure_logging(
 	Examples:
 		configure_logging("logs", file_level="DEBUG")
 	"""
-	configured_directory = log_directory or os.environ.get("WILLOWCHESS_LOG_DIR", _DEFAULT_LOG_DIRECTORY)
-	resolved_directory = Path(configured_directory).expanduser().resolve()
+	configured_directory = log_directory or os.environ.get("WILLOWCHESS_LOG_DIR")
+	configured_explicitly = configured_directory is not None
+	resolved_directory = Path(configured_directory or _default_log_directory()).expanduser().resolve()
 	resolved_file_level = _level(file_level or os.environ.get("WILLOWCHESS_LOG_LEVEL", _DEFAULT_FILE_LEVEL))
 	resolved_console_level = _level(console_level or os.environ.get("WILLOWCHESS_CONSOLE_LOG_LEVEL", _DEFAULT_CONSOLE_LEVEL))
 	session_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-	session_directory = _session_directory(resolved_directory, session_id)
+	fallback_error: OSError | None = None
+	try:
+		session_directory = _session_directory(resolved_directory, session_id)
+	except OSError as error:
+		if configured_explicitly:
+			raise
+		fallback_error = error
+		resolved_directory = _temporary_log_directory().resolve()
+		session_directory = _session_directory(resolved_directory, session_id)
 	events_path = session_directory / "events.jsonl"
 	manifest_path = session_directory / "session.json"
 	manifest = {
@@ -203,6 +222,16 @@ def configure_logging(
 		root_logger.addHandler(console_handler)
 	_session_id.set(session_id)
 	_parent_event_id.set(None)
+	if fallback_error is not None:
+		logging.getLogger(__name__).warning(
+			"User state directory was unavailable; persistent diagnostics are using the temporary directory.",
+			extra={
+				"event": "logging.default_directory_unavailable",
+				"requested_directory": _default_log_directory(),
+				"fallback_directory": resolved_directory,
+				"error": str(fallback_error),
+			},
+		)
 	logging.getLogger(__name__).info(
 		"Structured logging session initialised.",
 		extra={

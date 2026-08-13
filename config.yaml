@@ -2,6 +2,14 @@
 
 # ==============================================================================
 
+# Runtime Configuration
+
+# ==============================================================================
+
+device: "cuda"                 # Default PyTorch device; use "cpu" or "auto" only when explicitly required
+
+# ==============================================================================
+
 # Model Architecture Configuration
 
 # ==============================================================================
@@ -46,6 +54,7 @@ self_play:
   random_position_min_moves: 8 # Minimum random ply played from standard start position when generating random openings
   random_position_max_moves: 24 # Maximum random ply played from standard start position when generating random openings
   num_workers: 4                # Parallel self-play workers; limits CPU contention on a laptop CPU
+  inference_batch_size: 0       # Leaf-evaluation batch size; 0 uses 8 on CUDA and 1 on CPU
 
 # ==============================================================================
 
@@ -138,5 +147,5 @@ distributed:
 
 # ==============================================================================
 
-checkpoint_dir: "models"        # Directory for saving model weight checkpoints
-log_dir: "logs"                 # Directory for saving training logs and TensorBoard metrics
+checkpoint_dir: "~/WillowChess/models" # Directory for saving model weight checkpoints
+log_dir: "~/WillowChess/logs"   # Directory for saving training logs and TensorBoard metrics

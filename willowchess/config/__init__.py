@@ -22,10 +22,31 @@ DEFAULT_CONFIG_PATH = ROOT_DIR / "config.yaml"
 
 def get_data_dir() -> Path:
 	"""Return default root data directory."""
-	env_dir = os.environ.get("WILLOWCHESS_DATA_DIR") or os.environ.get("XDG_DATA_HOME")
-	if env_dir:
-		return Path(env_dir) / "WillowChess"
-	return Path.home() / ".local" / "share" / "WillowChess"
+	return Path.home() / "WillowChess"
+
+def initialise_data_directories() -> Path:
+	"""Create and return the complete WillowChess runtime data directory layout."""
+	from willowchess.errors import ConfigError
+	from willowchess.variants import ModelStore, built_in_variants
+	data_directory = get_data_dir()
+	try:
+		data_directory.mkdir(parents=True, exist_ok=True)
+		model_store = ModelStore(data_directory / "models")
+		model_store.initialise_layout()
+		replay_buffer_directory = data_directory / "replay_buffer"
+		for variant in built_in_variants():
+			(replay_buffer_directory / variant.name).mkdir(parents=True, exist_ok=True)
+		(data_directory / "human_games").mkdir(exist_ok=True)
+		(data_directory / "logs" / "sessions").mkdir(parents=True, exist_ok=True)
+	except OSError as error:
+		raise ConfigError(
+			message="Could not initialise the WillowChess data directory.",
+			code="ERR-CFG-004",
+			details=f"Failed to create runtime data directories beneath '{data_directory}': {error}",
+			context={"data_directory": str(data_directory)},
+			resolution="Check that the home directory is writable and create the directory manually if necessary.",
+		) from error
+	return data_directory
 
 # -------------------------------------------------------------------------
 # Model Configuration
@@ -170,6 +191,28 @@ class SelfPlayConfig:
 	random_position_min_moves: int = 8
 	random_position_max_moves: int = 24
 	num_workers: int = field(default_factory=lambda: max(1, os.cpu_count() or 1))
+	inference_batch_size: int = 0
+	"""Leaf-evaluation batch size; 0 selects 8 on CUDA and 1 elsewhere."""
+
+	def __post_init__(self) -> None:
+		"""Validate self-play configuration values."""
+		from willowchess.errors import ConfigError
+		if self.max_game_length <= 0:
+			raise ConfigError(
+				message="Invalid maximum self-play game length.",
+				code="ERR-CFG-003",
+				details=f"'max_game_length' must be positive, got {self.max_game_length}.",
+				context={"max_game_length": self.max_game_length},
+				resolution="Set 'max_game_length' to a positive ply count.",
+			)
+		if self.inference_batch_size < 0:
+			raise ConfigError(
+				message="Invalid self-play inference batch size.",
+				code="ERR-CFG-003",
+				details=f"'inference_batch_size' must be 0 or positive, got {self.inference_batch_size}.",
+				context={"inference_batch_size": self.inference_batch_size},
+				resolution="Use 0 for automatic batching or a positive batch size.",
+			)
 
 # -------------------------------------------------------------------------
 # Training Configuration
@@ -367,10 +410,11 @@ class WillowChessConfig:
 	difficulty: DifficultyConfig = field(default_factory=DifficultyConfig)
 	distributed: DistributedConfig = field(default_factory=DistributedConfig)
 
-	checkpoint_dir: str = "models"
+	checkpoint_dir: str = field(default_factory=lambda: str(get_data_dir() / "models"))
+	device: str = "cuda"
 	replay_buffer_dir: str = field(default_factory=lambda: str(get_data_dir() / "replay_buffer"))
 	human_games_dir: str = field(default_factory=lambda: str(get_data_dir() / "human_games"))
-	log_dir: str = "logs"
+	log_dir: str = field(default_factory=lambda: str(get_data_dir() / "logs"))
 
 	def to_dict(self) -> dict[str, Any]:
 		"""Serialise the entire configuration to a dictionary."""
@@ -388,10 +432,11 @@ class WillowChessConfig:
 			mentor=MentorConfig(**data.get("mentor", {})),
 			difficulty=DifficultyConfig(**data.get("difficulty", {})),
 			distributed=DistributedConfig(**data.get("distributed", {})),
-			checkpoint_dir=data.get("checkpoint_dir", "models"),
+			checkpoint_dir=data.get("checkpoint_dir", str(get_data_dir() / "models")),
+			device=data.get("device", "cuda"),
 			replay_buffer_dir=data.get("replay_buffer_dir", str(get_data_dir() / "replay_buffer")),
 			human_games_dir=data.get("human_games_dir", str(get_data_dir() / "human_games")),
-			log_dir=data.get("log_dir", "logs"),
+			log_dir=data.get("log_dir", str(get_data_dir() / "logs")),
 		)
 
 	def save(self, path: str | Path) -> None:
@@ -456,5 +501,6 @@ __all__ = [
 	"DeviceManager",
 	"get_device_manager",
 	"get_data_dir",
+	"initialise_data_directories",
 	"DEFAULT_CONFIG_PATH",
 ]

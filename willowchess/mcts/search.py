@@ -8,7 +8,7 @@ import torch
 import logging
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, List, Tuple, Optional, cast
 from willowchess.config import MCTSConfig
 from willowchess.score import MATE_CENTIPAWNS, centipawns_to_value
 from willowchess.environment.board import BoardEncoder, MoveEncoder
@@ -41,6 +41,13 @@ class MCTS:
 	@torch.inference_mode()
 	def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float, float]:
 		"""Evaluate a board position using the neural network."""
+		return cast(Tuple[torch.Tensor, float, float], self._evaluate_batch([board])[0])
+
+	@torch.inference_mode()
+	def _evaluate_batch(self, boards: List[chess.Board]) -> List[Tuple[torch.Tensor, float, float]]:
+		"""Evaluate positions in one network forward pass, preserving input order."""
+		if not boards:
+			return []
 		start_time = time.perf_counter()
 		if self.network is None:
 			from willowchess.errors import MCTSError
@@ -48,36 +55,40 @@ class MCTS:
 				message="MCTS search initiated without a valid neural network model.",
 				code="ERR-MCT-001",
 				details="self.network is None. A ChessNetwork model must be attached to MCTS before running search.",
-				context={"board_fen": board.fen()},
+				context={"board_fen": boards[0].fen()},
 				resolution="Assign a valid ChessNetwork instance to MCTS.network prior to running search.",
 			)
-		board_tensor = self.board_encoder.encode(board)
-		if self._board_buffer is None:
-			self._board_buffer = torch.empty((1, *board_tensor.shape), device=self.device)
-		self._board_buffer[0].copy_(board_tensor)
+		board_tensors = [self.board_encoder.encode(board) for board in boards]
+		board_batch = torch.stack(board_tensors).to(self.device, non_blocking=self.device.type == "cuda")
 		if self.device.type == 'cuda':
 			with torch.amp.autocast(device_type='cuda'):
-				logits, value_tensor = self.network(self._board_buffer)
+				logits, value_tensor = self.network(board_batch)
 		else:
-			logits, value_tensor = self.network(self._board_buffer)
-		mask = self.move_encoder.get_legal_move_mask(board).to(self.device, non_blocking=True)
-		logits = logits.squeeze(0)
+			logits, value_tensor = self.network(board_batch)
+		mask = torch.stack([
+			self.move_encoder.get_legal_move_mask(board) for board in boards
+		]).to(self.device, non_blocking=self.device.type == "cuda")
 		logits = torch.where(mask > 0, logits, self.neg_inf)
-		policy = F.softmax(logits, dim=0)
-		centipawns = value_tensor.item()
-		value = centipawns_to_value(centipawns)
-		log_event(
-			logger,
-			logging.DEBUG,
-			"mcts.position_evaluated",
-			"Neural network evaluated MCTS position.",
-			fen=board.fen(),
-			legal_move_count=int(mask.sum().item()),
-			centipawns=centipawns,
-			value=value,
-			duration_seconds=round(time.perf_counter() - start_time, 6),
-		)
-		return policy.cpu(), value, centipawns
+		policies = F.softmax(logits, dim=1).to("cpu")
+		centipawns_values = value_tensor.reshape(-1).to("cpu", dtype=torch.float32).tolist()
+		results = []
+		for board, policy, centipawns in zip(boards, policies, centipawns_values):
+			centipawns_float = float(centipawns)
+			value = centipawns_to_value(centipawns_float)
+			results.append((policy, value, centipawns_float))
+			if logger.isEnabledFor(logging.DEBUG):
+				log_event(
+					logger,
+					logging.DEBUG,
+					"mcts.position_evaluated",
+					"Neural network evaluated MCTS position.",
+					fen=board.fen(),
+					legal_move_count=int(self.move_encoder.get_legal_move_mask(board).sum().item()),
+					centipawns=centipawns_float,
+					value=value,
+					duration_seconds=round(time.perf_counter() - start_time, 6),
+				)
+		return results
 
 	def _expand(self, node: MCTSNode, board: chess.Board, policy: torch.Tensor) -> None:
 		"""Expand a node in the MCTS tree."""
@@ -134,6 +145,98 @@ class MCTS:
 		if total_visits == 0:
 			return {move: 1.0 / len(visits) for move in visits}
 		return {move: count / total_visits for move, count in visits.items()}
+
+	def search_many(self, boards: List[chess.Board], depth: Optional[int] = None,
+					num_simulations: Optional[int] = None,
+					add_noise: Optional[bool] = None) -> List[Dict[chess.Move, float]]:
+		"""Search several independent positions with batched leaf inference."""
+		if len(boards) <= 1:
+			return [self.search(boards[0], depth, num_simulations, add_noise)] if boards else []
+		target_depth = depth if depth is not None else getattr(self.config, 'depth', 15)
+		max_sims = num_simulations if num_simulations is not None else getattr(self.config, 'num_simulations', None)
+		if target_depth <= 0 or (max_sims is not None and max_sims <= 0):
+			from willowchess.errors import MCTSError
+			raise MCTSError(
+				message="MCTS batch search received invalid search limits.",
+				code="ERR-MCT-002",
+				details=f"depth={target_depth}, num_simulations={max_sims}.",
+				context={"depth": target_depth, "num_simulations": max_sims},
+				resolution="Provide a positive depth and a positive simulation count when specified.",
+			)
+		max_sim_cap = max_sims if max_sims is not None else 2000
+		should_add_noise = add_noise if add_noise is not None else getattr(self.config, 'add_noise', True)
+		results: List[Dict[chess.Move, float]] = [{} for _ in boards]
+		states: List[Dict[str, Any]] = []
+		non_terminal_indices = []
+		for index, board in enumerate(boards):
+			root = MCTSNode()
+			if board.is_game_over(claim_draw=True):
+				results[index] = {}
+				continue
+			states.append({
+				"index": index,
+				"root": root,
+				"board": board.copy(),
+				"simulations": 0,
+				"max_depth": 0,
+			})
+			non_terminal_indices.append(index)
+		if not states:
+			self.last_root_nodes = []
+			return results
+		initial_evaluations = self._evaluate_batch([boards[index] for index in non_terminal_indices])
+		for state, (policy, value, centipawns) in zip(states, initial_evaluations):
+			self._expand(state["root"], boards[state["index"]], policy)
+			state["root_value"] = value
+			state["root_centipawns"] = centipawns
+			if should_add_noise:
+				self._add_dirichlet_noise(state["root"])
+		while any(state["simulations"] < max_sim_cap for state in states):
+			pending = []
+			for state in states:
+				if state["simulations"] >= max_sim_cap:
+					continue
+				state["simulations"] += 1
+				node = state["root"]
+				search_path = [node]
+				moves_pushed = 0
+				scratch_board = state["board"]
+				while node.is_expanded() and not node.is_terminal:
+					if node.depth >= target_depth:
+						break
+					move, node = node.select_child(self.config.c_puct, self.config.fpu_value)
+					scratch_board.push(move)
+					moves_pushed += 1
+					search_path.append(node)
+				state["max_depth"] = max(state["max_depth"], node.depth)
+				if node.is_terminal:
+					self._backpropagate(search_path, node.terminal_value)
+					for _ in range(moves_pushed):
+						scratch_board.pop()
+				elif scratch_board.is_game_over(claim_draw=True):
+					value = self._get_terminal_value(scratch_board)
+					node.is_terminal = True
+					node.terminal_value = value
+					self._backpropagate(search_path, value)
+					for _ in range(moves_pushed):
+						scratch_board.pop()
+				else:
+					pending.append((state, node, search_path, moves_pushed))
+			if pending:
+				evaluations = self._evaluate_batch([item[0]["board"] for item in pending])
+				for (state, node, search_path, moves_pushed), (policy, value, _) in zip(pending, evaluations):
+					if not node.is_expanded() and node.depth < target_depth:
+						self._expand(node, state["board"], policy)
+					self._backpropagate(search_path, value)
+					for _ in range(moves_pushed):
+						state["board"].pop()
+		for state in states:
+			results[state["index"]] = self._get_visit_distribution(state["root"])
+		self.last_root_nodes = [state["root"] for state in states]
+		self.last_root_node = self.last_root_nodes[-1]
+		self.last_root_value = states[-1]["root_value"]
+		self.last_root_centipawns = states[-1]["root_centipawns"]
+		return results
 
 	def search(self, board: chess.Board, depth: Optional[int] = None,
 			   num_simulations: Optional[int] = None,

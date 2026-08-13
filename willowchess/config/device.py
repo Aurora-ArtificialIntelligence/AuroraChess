@@ -51,7 +51,7 @@ class DeviceInfo:
 class DeviceManager:
 	"""Manages compute device detection, selection, and configuration."""
 
-	def __init__(self, device_override: Optional[str] = None) -> None:
+	def __init__(self, device_override: Optional[str] = "cuda") -> None:
 		"""Initialise the device manager."""
 		if device_override and str(device_override).lower() != "auto":
 			requested = str(device_override).lower()
@@ -243,7 +243,7 @@ class DeviceManager:
 # -------------------------------------------------------------------------
 
 def get_device_manager(
-	device_override: Optional[str] = None,
+	device_override: Optional[str] = "cuda",
 ) -> DeviceManager:
-	"""Create a DeviceManager with automatic or specified device selection."""
+	"""Create a DeviceManager with CUDA as the default device selection."""
 	return DeviceManager(device_override=device_override)

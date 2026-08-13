@@ -113,9 +113,9 @@ class ModelLocation:
 class ModelStore:
 	"""Resolves isolated standard, built-in variant, and custom model directories."""
 
-	def __init__(self, root: str | Path = "models") -> None:
-		"""Initialise storage rooted at the supplied models directory."""
-		self.root = Path(root)
+	def __init__(self, root: str | Path | None = None) -> None:
+		"""Initialise storage rooted at the supplied or default models directory."""
+		self.root = Path(root).expanduser() if root is not None else Path.home() / "WillowChess" / "models"
 
 	def resolve(self, name: str | None = None, create: bool = False) -> ModelLocation:
 		"""Resolve built-ins first, then an existing or newly requested custom model."""
@@ -143,12 +143,12 @@ class ModelStore:
 		return ModelLocation(variant.name, path, False, variant)
 
 	def initialise_layout(self) -> None:
-		"""Create the documented built-in model directory tree without custom models."""
+		"""Create the documented built-in and custom model directory tree."""
 		for variant in built_in_variants():
 			self.resolve(variant.name, create=True)
 		(self.root / "custom").mkdir(parents=True, exist_ok=True)
 
-def model_directories(root: str | Path = "models") -> Iterable[Path]:
+def model_directories(root: str | Path | None = None) -> Iterable[Path]:
 	"""Yield all documented built-in model directories in registry order."""
 	store = ModelStore(root)
 	return tuple(store.resolve(variant.name).path for variant in built_in_variants())

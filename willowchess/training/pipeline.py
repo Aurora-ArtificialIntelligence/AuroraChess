@@ -48,7 +48,7 @@ class TrainingPipeline:
 		self.model_store = ModelStore(checkpoint_dir or getattr(config, 'checkpoint_dir', 'models'))
 		self.model_location = self.model_store.resolve(variant if isinstance(variant, str) else getattr(variant, 'name', None), create=True)
 		if checkpoint_dir is not None and (variant is None or getattr(variant, 'name', variant) == 'standard'):
-			self.model_location = ModelLocation('standard', Path(checkpoint_dir), False, get_variant('standard'))
+			self.model_location = ModelLocation('standard', Path(checkpoint_dir).expanduser(), False, get_variant('standard'))
 		self.variant = self.model_location.variant
 		self.is_custom = self.model_location.is_custom
 		self.games_folder = Path(games_folder) if games_folder is not None else None

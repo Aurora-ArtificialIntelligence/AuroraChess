@@ -239,38 +239,38 @@ def main() -> None:
 			"  train:\n"
 			"	--generations INT		Number of training generations to run (default: continuous)\n"
 			"	--config PATH			JSON/YAML hyperparameter config file (default: built-in defaults)\n"
-			"	--checkpoint-dir PATH	Output directory for model checkpoints (default: 'models')\n"
-			"	--device DEVICE		  Compute device: 'auto', 'cpu', 'cuda', 'cuda:0', 'rocm' (default: 'auto')\n"
+			"	--checkpoint-dir PATH	Output directory for model checkpoints (default: '~/WillowChess/models')\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'cuda:0', 'rocm', 'cpu', 'auto' (default: 'cuda')\n"
 			"	--cpu-pin SPEC		   Pin CPU cores: 'auto', '0-3', '0,1,2,3' (default: disabled)\n"
 			"	-q, --quiet			  Disable live terminal dashboard; use plain text logs\n"
 			"	-v, --verbose			Enable live dashboard output (default: enabled)\n\n"
 			"  play:\n"
 			"  play:\n"
-			"	--model PATH			 Model checkpoint file (default: 'models/best.pt')\n"
+			"	--model PATH			 Model checkpoint file (default: '~/WillowChess/models/standard/best.pt')\n"
 			"	--colour, --color SIDE   Human side: 'white' or 'black' (default: 'white')\n"
 			"	--difficulty INT		 Engine strength: integer 0 (weak) to 20 (max) (default: 20)\n"
 			"	-d, --depth INT		  Search depth target per move (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'auto', 'cpu', 'cuda' (default: 'auto')\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n"
 			"	-v, --verbose			Show live engine thinking & PV candidate moves\n\n"
 			"  uci:\n"
 			"	Starts engine in Universal Chess Interface protocol mode for external GUIs.\n"
 			"	GUI options: ModelPath (str), Depth (int 1..100), NumSimulations (int 1..10000), SkillLevel (int 0..20), Threads (int 1..128).\n\n"
 			"  analyse:\n"
 			"	fen STRING			   [Required] Board position standard FEN string\n"
-			"	--model PATH			 Model checkpoint file (default: 'models/best.pt')\n"
+			"	--model PATH			 Model checkpoint file (default: '~/WillowChess/models/standard/best.pt')\n"
 			"	-d, --depth INT		  MCTS search depth target (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'cpu', 'cuda', 'auto' (default: 'cpu')\n\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
 			"  evaluate:\n"
 			"	model1 PATH			  [Required] Path to first model checkpoint file\n"
 			"	model2 PATH			  [Required] Path to second model checkpoint file\n"
 			"	--games INT			  Total match games to play (default: 40)\n"
 			"	-d, --depth INT		  Search depth per move (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'auto', 'cpu', 'cuda' (default: 'auto')\n\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
 			"  info:\n"
 			"	--model PATH			 (Optional) Model checkpoint path to inspect metadata\n\n"
 			"  benchmark:\n"
-			"	--model PATH			 Model checkpoint file (default: 'models/best.pt')\n"
-			"	--device DEVICE		  Compute device: 'auto', 'cpu', 'cuda' (default: 'auto')\n\n"
+			"	--model PATH			 Model checkpoint file (default: '~/WillowChess/models/standard/best.pt')\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
 			"Examples:\n"
 			"  willowchess train --generations 50 --device cuda --cpu-pin 0-3\n"
 			"  willowchess play --difficulty 15 --colour white --depth 15 --verbose\n"
@@ -288,8 +288,8 @@ def main() -> None:
 		help=(
 			"Directory containing session-scoped JSONL diagnostic traces.\n"
 			"  - What it does: Persists exhaustive structured events and a session manifest for later analysis.\n"
-			"  - Accepted values: Writable directory path, or omitted to use WILLOWCHESS_LOG_DIR or logs/.\n"
-			"  - Default: None (WILLOWCHESS_LOG_DIR or \"logs\")."
+			"  - Accepted values: Writable directory path, or omitted to use WILLOWCHESS_LOG_DIR or the WillowChess data directory.\n"
+			"  - Default: None (WILLOWCHESS_LOG_DIR or ~/WillowChess/logs)."
 		)
 	)
 	parser.add_argument(
@@ -375,8 +375,8 @@ def main() -> None:
 		help=(
 			"Directory path where model checkpoints and logs are written.\n"
 			"  - What it does: Saves gen_X.pt, best.pt, latest.pt and training stats.\n"
-			"  - Accepted values: Path to existing or new directory (e.g., models, checkpoints/exp1).\n"
-			"  - Default: \"models\""
+			"  - Accepted values: Path to existing or new directory (e.g., ~/WillowChess/models, checkpoints/exp1).\n"
+			"  - Default: \"~/WillowChess/models\""
 		)
 	)
 	train_parser.add_argument(
@@ -406,13 +406,13 @@ def main() -> None:
 	train_parser.add_argument(
 		'--device',
 		type=str,
-		default='auto',
+		default='cuda',
 		metavar='DEVICE',
 		help=(
 			"Hardware compute device for training and neural network inference.\n"
 			"  - What it does: Dictates hardware execution back-end for PyTorch.\n"
 			"  - Accepted values: \"auto\" (auto-detect CUDA/CPU), \"cpu\", \"cuda\", \"cuda:0\", \"rocm\".\n"
-			"  - Default: \"auto\""
+			"  - Default: \"cuda\""
 		)
 	)
 	train_parser.add_argument(
@@ -531,13 +531,13 @@ def main() -> None:
 	play_parser.add_argument(
 		'--device',
 		type=str,
-		default='auto',
+		default='cuda',
 		metavar='DEVICE',
 		help=(
 			"Compute device for MCTS neural network inference.\n"
 			"  - What it does: Hardware target for PyTorch model evaluations during gameplay.\n"
 			"  - Accepted values: \"cpu\", \"cuda\", \"cuda:0\", \"auto\".\n"
-			"  - Default: \"auto\""
+			"  - Default: \"cuda\""
 		)
 	)
 	play_parser.add_argument(
@@ -560,7 +560,7 @@ def main() -> None:
 			"Run WillowChess in Universal Chess Interface (UCI) protocol mode.\n"
 			"Compatible with GUIs such as Knights, CuteChess, Arena, and BanksiaGUI.\n\n"
 			"Supported UCI Options (configurable via GUI settings):\n"
-			"  - ModelPath	   (string, default: 'models/best.pt'): Path to model checkpoint file.\n"
+			"  - ModelPath	   (string, default: '~/WillowChess/models/standard/best.pt'): Path to model checkpoint file.\n"
 			"  - Depth		   (spin, range: 1-100, default: 15): MCTS search depth per turn.\n"
 			"  - NumSimulations  (spin, range: 1-10000, default: 400): Maximum search simulations per turn.\n"
 			"  - SkillLevel	  (spin, range: 0-20, default: 20): Engine difficulty scaling.\n"
@@ -603,13 +603,13 @@ def main() -> None:
 	analyse_parser.add_argument(
 		'--model',
 		type=str,
-		default='models/best.pt',
+		default=str(Path.home() / "WillowChess" / "models" / "standard" / "best.pt"),
 		metavar='PATH',
 		help=(
 			"Path to neural network model checkpoint.\n"
 			"  - What it does: Model weights file used to compute policy prior & value eval.\n"
 			"  - Accepted values: File path to `.pt` checkpoint file (e.g., models/best.pt).\n"
-			"  - Default: \"models/best.pt\""
+			"  - Default: \"~/WillowChess/models/standard/best.pt\""
 		)
 	)
 	analyse_parser.add_argument(
@@ -638,13 +638,13 @@ def main() -> None:
 	analyse_parser.add_argument(
 		'--device',
 		type=str,
-		default='cpu',
+		default='cuda',
 		metavar='DEVICE',
 		help=(
 			"Compute device for position evaluation.\n"
 			"  - What it does: Hardware target for neural network inference.\n"
 			"  - Accepted values: \"cpu\", \"cuda\", \"cuda:0\", \"auto\".\n"
-			"  - Default: \"cpu\""
+			"  - Default: \"cuda\""
 		)
 	)
 	# -------------------------------------------------------------------------
@@ -700,13 +700,13 @@ def main() -> None:
 	eval_parser.add_argument(
 		'--device',
 		type=str,
-		default='auto',
+		default='cuda',
 		metavar='DEVICE',
 		help=(
 			"Compute device for evaluation match games.\n"
 			"  - What it does: Hardware target for neural network inference during match.\n"
 			"  - Accepted values: \"auto\", \"cpu\", \"cuda\", \"cuda:0\".\n"
-			"  - Default: \"auto\""
+			"  - Default: \"cuda\""
 		)
 	)
 	# -------------------------------------------------------------------------
@@ -758,28 +758,35 @@ def main() -> None:
 	bench_parser.add_argument(
 		'--model',
 		type=str,
-		default='models/best.pt',
+		default=str(Path.home() / "WillowChess" / "models" / "standard" / "best.pt"),
 		metavar='PATH',
 		help=(
 			"Path to model checkpoint to use for benchmarking.\n"
 			"  - What it does: Model weights evaluated during speed and throughput tests.\n"
 			"  - Accepted values: File path to `.pt` model checkpoint (e.g., models/best.pt).\n"
-			"  - Default: \"models/best.pt\""
+			"  - Default: \"~/WillowChess/models/standard/best.pt\""
 		)
 	)
 	bench_parser.add_argument(
 		'--device',
 		type=str,
-		default='auto',
+		default='cuda',
 		metavar='DEVICE',
 		help=(
 			"Compute device to benchmark.\n"
 			"  - What it does: Target hardware platform tested for evaluation speed.\n"
 			"  - Accepted values: \"auto\", \"cpu\", \"cuda\", \"cuda:0\".\n"
-			"  - Default: \"auto\""
+			"  - Default: \"cuda\""
 		)
 	)
 	args = parser.parse_args()
+	from willowchess.config import initialise_data_directories
+	from willowchess.errors import ConfigError
+	try:
+		initialise_data_directories()
+	except ConfigError as error:
+		print(error, file=sys.stderr)
+		return
 	session = setup_logging(
 		args.log_dir,
 		log_level=args.log_level,
@@ -814,6 +821,13 @@ def main() -> None:
 
 def main_uci() -> None:
 	"""Direct entry point for UCI mode (useful for chess GUIs like Knights)."""
+	from willowchess.config import initialise_data_directories
+	from willowchess.errors import ConfigError
+	try:
+		initialise_data_directories()
+	except ConfigError as error:
+		print(error, file=sys.stderr)
+		return
 	session = setup_logging(console_enabled=False)
 	log_event(
 		logger,

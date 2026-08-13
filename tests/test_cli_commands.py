@@ -50,11 +50,14 @@ def test_cli_handle_benchmark(capsys):
 	captured = capsys.readouterr()
 	assert "Running benchmarks using model mock" in captured.out
 
-def test_cli_play_defaults_to_automatic_device_selection():
-	"""The play command uses the same automatic device choice as training."""
+def test_cli_play_defaults_to_cuda_device_selection(monkeypatch, tmp_path):
+	"""The play command initialises its data tree and defaults to CUDA."""
+	monkeypatch.setenv("HOME", str(tmp_path))
 	with patch("sys.argv", ["willowchess", "play"]), \
 		patch("willowchess.cli.main.print_startup_banner"), \
 		patch("willowchess.cli.main.handle_play") as mock_handle_play:
 		main()
 	args = mock_handle_play.call_args.args[0]
-	assert args.device == "auto"
+	assert args.device == "cuda"
+	for directory_name in ("models/custom", "replay_buffer/standard", "human_games", "logs/sessions"):
+		assert (tmp_path / "WillowChess" / directory_name).is_dir()

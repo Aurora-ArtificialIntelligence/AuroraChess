@@ -26,6 +26,7 @@ def test_full_pipeline_single_generation():
 		config.training.training_steps_per_generation = 2
 		config.training.batch_size = 2
 		config.training.min_buffer_size = 1
+		config.replay_buffer_dir = str(Path(tmp_dir) / "replay_buffer")
 		config.evaluation.num_games = 1
 		config.evaluation.simulations_per_move = 3
 		config.evaluation.depth_per_move = 3
@@ -36,6 +37,7 @@ def test_full_pipeline_single_generation():
 		assert "self_play_games" in result
 		assert "train_stats" in result
 		assert result["self_play_games"] == 2
+		assert (Path(config.replay_buffer_dir) / "standard" / "replay_buffer.pt").exists()
 
 def test_pipeline_initial_checkpoint_and_generations_flag():
 	with tempfile.TemporaryDirectory() as tmp_dir:
@@ -47,6 +49,7 @@ def test_pipeline_initial_checkpoint_and_generations_flag():
 		config.training.games_per_generation = 1
 		config.training.training_steps_per_generation = 1
 		config.training.min_buffer_size = 1
+		config.replay_buffer_dir = str(Path(tmp_dir) / "replay_buffer")
 		config.evaluation.num_games = 1
 		config.evaluation.simulations_per_move = 2
 		pipeline = TrainingPipeline(config, checkpoint_dir=tmp_dir, verbose=False)

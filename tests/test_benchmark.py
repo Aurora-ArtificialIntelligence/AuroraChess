@@ -16,6 +16,11 @@ def test_run_benchmarks():
 	assert "evals_per_sec" in results
 	assert "batched_evals_per_sec" in results
 	assert "mcts_nps" in results
+	assert "batched_mcts_nps" in results
+	assert "self_play_samples_per_sec" in results
+	assert "timings_seconds" in results
+	assert results["variant"] == "standard"
 	assert results["boards_per_sec"] > 0
 	assert results["evals_per_sec"] > 0
 	assert results["mcts_nps"] > 0
+	assert results["self_play_samples_per_sec"] > 0

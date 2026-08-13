@@ -56,6 +56,25 @@ def test_configure_logging_creates_traceable_llm_jsonl_session(configured_sessio
 	assert event["data"]["fen"].startswith("rnbqkbnr/")
 
 
+def test_configure_logging_uses_willowchess_home_directory_by_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+	"""The default trace location is isolated from the working directory and XDG state."""
+	root_logger = logging.getLogger()
+	original_handlers = root_logger.handlers[:]
+	original_level = root_logger.level
+	monkeypatch.setenv("HOME", str(tmp_path))
+	monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+	monkeypatch.delenv("WILLOWCHESS_LOG_DIR", raising=False)
+	session = configure_logging(console_enabled=False)
+	try:
+		assert session.directory.parent.parent == tmp_path / "WillowChess" / "logs"
+	finally:
+		for handler in root_logger.handlers[:]:
+			if handler not in original_handlers:
+				root_logger.removeHandler(handler)
+				handler.close()
+		root_logger.setLevel(original_level)
+
+
 def test_traced_operation_records_structured_exception(configured_session):
 	"""Failed operations preserve exception type, message, traceback, and timing."""
 	logger = logging.getLogger("willowchess.tests.logging")

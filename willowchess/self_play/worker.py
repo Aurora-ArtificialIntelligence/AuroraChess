@@ -128,6 +128,91 @@ class SelfPlayWorker:
 		)
 		return record
 
+	def _resolved_inference_batch_size(self) -> int:
+		"""Resolve automatic batching without changing CPU single-game behaviour."""
+		configured_size = self.self_play_config.inference_batch_size
+		if configured_size > 0:
+			return configured_size
+		return 8 if self.device.type == "cuda" else 1
+
+	def _play_game_batch(self, starting_positions: list[Optional[chess.Board]]) -> list[GameRecord]:
+		"""Play independent games in lockstep so MCTS leaves can be batched."""
+		games = [
+			GameState(position, max_length=self.self_play_config.max_game_length, variant=self.variant)
+			for position in starting_positions
+		]
+		starting_fens = [game.board.fen() for game in games]
+		samples: list[list[tuple[torch.Tensor, torch.Tensor, bool]]] = [[] for _ in games]
+		for game, starting_fen in zip(games, starting_fens):
+			log_event(
+				logger,
+				logging.DEBUG,
+				"self_play.game_started",
+				"Started batched self-play game.",
+				variant=self.variant.name,
+				starting_fen=starting_fen,
+				maximum_moves=self.self_play_config.max_game_length,
+			)
+		active_indices = [index for index, game in enumerate(games) if not game.is_terminal()]
+		while active_indices:
+			active_boards = [games[index].board for index in active_indices]
+			visit_distributions = self.mcts.search_many(active_boards)
+			for index, visit_distribution in zip(active_indices, visit_distributions):
+				game = games[index]
+				board_tensor = self.board_encoder.encode(game.board)
+				temperature = self.mcts_config.temperature if game.moves_played < self.mcts_config.temperature_threshold else self.mcts_config.temperature_final
+				move, policy_tensor = self.mcts.get_action_probabilities(
+					game.board, temperature, visit_dist=visit_distribution
+				)
+				log_event(
+					logger,
+					logging.DEBUG,
+					"self_play.move_selected",
+					"Selected self-play move from batched MCTS visit distribution.",
+					ply=game.moves_played + 1,
+					fen=game.board.fen(),
+					move=move.uci(),
+					temperature=temperature,
+					candidate_moves=len(visit_distribution),
+				)
+				samples[index].append((board_tensor, policy_tensor, game.board.turn))
+				game.make_move(move)
+			active_indices = [index for index in active_indices if not games[index].is_terminal()]
+		records = []
+		for game, game_samples, starting_fen in zip(games, samples, starting_fens):
+			final_result = game.get_result(chess.WHITE)
+			training_samples = [
+				TrainingSample(
+					board_tensor=board_tensor,
+					policy_target=policy_target,
+					value_target=float(result_to_centipawns(
+						final_result if player_to_move == chess.WHITE else -final_result
+					)),
+				)
+				for board_tensor, policy_target, player_to_move in game_samples
+			]
+			pgn_str = game.to_pgn() if hasattr(game, "to_pgn") else str(chess.pgn.Game.from_board(game.board))
+			record = GameRecord(
+				samples=training_samples,
+				result=float(final_result),
+				num_moves=game.moves_played,
+				pgn=pgn_str,
+				starting_fen=starting_fen,
+			)
+			log_event(
+				logger,
+				logging.DEBUG,
+				"self_play.game_completed",
+				"Completed batched self-play game.",
+				variant=self.variant.name,
+				result=record.result,
+				moves=record.num_moves,
+				samples=len(record.samples),
+				final_fen=game.board.fen(),
+			)
+			records.append(record)
+		return records
+
 	def generate_games(self, num_games: int,
 					   random_position_ratio: float = 0.05,
 					   progress_callback: Optional[Callable] = None) -> list[GameRecord]:
@@ -143,35 +228,44 @@ class SelfPlayWorker:
 		)
 		games = []
 		callback_type = 0
-		for i in range(num_games):
-			start_board = None
-			use_random_position = random.random() < random_position_ratio
-			if use_random_position:
-				min_moves = self.self_play_config.random_position_min_moves
-				max_moves = self.self_play_config.random_position_max_moves
-				start_board = self.random_pos_gen.generate(min_moves, max_moves)
+		batch_size = self._resolved_inference_batch_size()
+		for first_game in range(0, num_games, batch_size):
+			batch_count = min(batch_size, num_games - first_game)
+			starting_positions = []
+			for _ in range(batch_count):
+				use_random_position = random.random() < random_position_ratio
+				if use_random_position:
+					min_moves = self.self_play_config.random_position_min_moves
+					max_moves = self.self_play_config.random_position_max_moves
+					starting_positions.append(self.random_pos_gen.generate(min_moves, max_moves))
+				else:
+					starting_positions.append(None)
 			with traced_operation(
 				logger,
-				"self_play.game",
-				"Generating self-play game.",
-				game_number=i + 1,
+				"self_play.game_batch",
+				"Generating self-play game batch.",
+				first_game=first_game + 1,
+				games_in_batch=batch_count,
 				games_requested=num_games,
-				used_random_start=use_random_position,
 			):
-				record = self.play_game(start_board)
-			games.append(record)
-			if progress_callback is not None:
-				if callback_type == 1:
-					progress_callback(record)
-				elif callback_type == 2:
-					progress_callback(i + 1, num_games)
-				else:
-					try:
+				records = self._play_game_batch(starting_positions) if batch_size > 1 else [
+					self.play_game(starting_positions[0])
+				]
+			for offset, record in enumerate(records):
+				game_number = first_game + offset + 1
+				games.append(record)
+				if progress_callback is not None:
+					if callback_type == 1:
 						progress_callback(record)
-						callback_type = 1
-					except TypeError:
-						progress_callback(i + 1, num_games)
-						callback_type = 2
+					elif callback_type == 2:
+						progress_callback(game_number, num_games)
+					else:
+						try:
+							progress_callback(record)
+							callback_type = 1
+						except TypeError:
+							progress_callback(game_number, num_games)
+							callback_type = 2
 		log_event(
 			logger,
 			logging.INFO,

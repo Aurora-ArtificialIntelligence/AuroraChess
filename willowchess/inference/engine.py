@@ -51,7 +51,7 @@ class InferenceEngine:
 	_shared_board_enc = BoardEncoder()
 	_shared_move_enc = MoveEncoder()
 
-	def __init__(self, model_path: str, device: str = 'auto',
+	def __init__(self, model_path: str, device: str = 'cuda',
 				 skill_level: int = 20, depth: Optional[int] = 15,
 				 num_simulations: Optional[int] = None,
 				 variant: VariantDefinition | str | None = None):
@@ -115,7 +115,7 @@ class InferenceEngine:
 		self._min_tensor = torch.tensor(-1e9, device=self.device)
 
 	@classmethod
-	def from_checkpoint(cls, checkpoint: dict, device: str = 'auto', **kwargs):
+	def from_checkpoint(cls, checkpoint: dict, device: str = 'cuda', **kwargs):
 		"""Create from an already-loaded checkpoint dict."""
 		instance = cls.__new__(cls)
 		instance.device_manager = DeviceManager(device_override=device if device != 'auto' else None)
@@ -134,7 +134,7 @@ class InferenceEngine:
 		return instance
 
 	@classmethod
-	def from_network(cls, network: ChessNetwork, device: str = 'auto', **kwargs):
+	def from_network(cls, network: ChessNetwork, device: str = 'cuda', **kwargs):
 		"""Create from an existing network."""
 		instance = cls.__new__(cls)
 		instance.device_manager = DeviceManager(device_override=device if device != 'auto' else None)

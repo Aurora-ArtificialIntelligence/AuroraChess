@@ -143,7 +143,7 @@ Start or resume the self-play neural network training pipeline:
 willowchess train --generations 50 --device cuda --cpu-pin 0-3
 
 # Run continuous training using a custom YAML configuration file
-willowchess train --config config.yaml --checkpoint-dir models/
+willowchess train --config config.yaml --checkpoint-dir ~/WillowChess/models/
 ```
 
 ### 2. Play Against Engine
@@ -188,10 +188,10 @@ Inspect model metadata or execute search performance benchmarks:
 
 ```bash
 # View engine metadata and checkpoint information
-willowchess info --model models/best.pt
+willowchess info --model ~/WillowChess/models/standard/best.pt
 
 # Run search throughput and evaluation benchmarks
-willowchess benchmark --model models/best.pt --device auto
+willowchess benchmark --model ~/WillowChess/models/standard/best.pt --device cuda
 ```
 
 ---
@@ -232,7 +232,7 @@ All runtime exceptions derive from `WillowChessError` in `willowchess/errors.py`
 
 ## Logging & Traceability
 
-Every CLI and UCI session writes an LLM-oriented, newline-delimited JSON trace. The default location is `logs/sessions/<session-id>/`, with one `events.jsonl` event stream and a `session.json` manifest. The log directory is excluded from version control.
+Every CLI and UCI session writes an LLM-oriented, newline-delimited JSON trace. The default location is `$XDG_STATE_HOME/willowchess/logs/sessions/<session-id>/`, falling back to `~/.local/state/willowchess/logs/sessions/<session-id>/`, with one `events.jsonl` event stream and a `session.json` manifest. If that location is unavailable, WillowChess writes to `/tmp/willowchess/logs/` and records the fallback in the trace. The log directory is excluded from version control.
 
 Each event is self-contained and includes a schema version, UTC timestamp, ordered event ID, parent event ID, session ID, operation ID, severity, source file/line/function, process and thread identity, event name, human-readable message, and structured data. Exceptions additionally contain their type, message, traceback, and WillowChess error-card fields where present. This makes a single log directly usable as context for an LLM or as input to conventional JSON tooling.
 
@@ -266,4 +266,4 @@ venv/bin/mypy willowchess
 
 ## Licence
 
-This project is released under the **WillowChess Official Licence** (source-available, personal non-commercial use only). See [`LICENSE`](file:///home/willow/Coding/WillowChess/LICENSE) for full legal terms.
+This project is released under the **WillowChess Official Licence** (source-available, personal non-commercial use only). See `LICENSE.md` for full legal terms.

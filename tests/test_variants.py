@@ -12,6 +12,7 @@ from willowchess.training.pipeline import TrainingPipeline
 from willowchess.config import MCTSConfig, ModelConfig, SelfPlayConfig
 from willowchess.model.network import ChessNetwork
 from willowchess.self_play.worker import SelfPlayWorker
+from willowchess.mcts.search import MCTS
 
 # -------------------------------------------------------------------------
 # Variant Registry and Storage Tests
@@ -137,3 +138,26 @@ def test_variant_self_play_uses_the_registered_action_space():
 	record = worker.play_game()
 	assert record.samples[0].board_tensor.shape == (32, 8, 8)
 	assert record.samples[0].policy_target.shape == (4992,)
+
+def test_registered_variants_support_a_batched_mcts_search():
+	"""Every registry shape supports the shared batched MCTS contract."""
+	for variant in built_in_variants():
+		model = ChessNetwork(ModelConfig(
+			num_blocks=1,
+			num_channels=8,
+			input_planes=variant.input_planes,
+			policy_output_size=variant.policy_size,
+		))
+		mcts = MCTS(
+			model,
+			MCTSConfig(num_simulations=1, add_noise=False),
+			BoardEncoder(variant),
+			MoveEncoder(variant),
+			torch.device("cpu"),
+		)
+		boards = [variant.create_board(), variant.create_board()]
+		visit_distributions = mcts.search_many(boards, add_noise=False)
+		assert len(visit_distributions) == 2
+		for board, visit_distribution in zip(boards, visit_distributions):
+			assert visit_distribution
+			assert all(move in board.legal_moves for move in visit_distribution)

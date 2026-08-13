@@ -57,8 +57,9 @@ class UCIEngine:
 		self.engine: Optional[InferenceEngine] = None
 		self.board = get_variant().create_board()
 		default_threads = max(1, os.cpu_count() or 1)
+		default_model_path = str(ModelStore().resolve().best_checkpoint)
 		self.options = {
-			'ModelPath': UCIOption('ModelPath', 'string', default='models/standard/best.pt'),
+			'ModelPath': UCIOption('ModelPath', 'string', default=default_model_path),
 			'Variant': UCIOption('Variant', 'combo', default='standard', options=[variant.name for variant in built_in_variants()]),
 			'Depth': UCIOption('Depth', 'spin', default=15, min_val=1, max_val=100),
 			'NumSimulations': UCIOption('NumSimulations', 'spin', default=400, min_val=1, max_val=10000),
@@ -163,7 +164,7 @@ class UCIEngine:
 		if name == 'Variant':
 			self.engine = None
 			self.board = get_variant(value).create_board()
-			if self.options['ModelPath'].value == 'models/standard/best.pt':
+			if self.options['ModelPath'].value == self.options['ModelPath'].default:
 				self.options['ModelPath'].value = str(ModelStore().resolve(value).best_checkpoint)
 			return
 		if name == 'ModelPath':

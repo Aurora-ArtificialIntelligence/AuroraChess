@@ -3,36 +3,31 @@
 from __future__ import annotations
 import os
 from pathlib import Path
-from willowchess.config import WillowChessConfig, get_data_dir
+from willowchess.config import WillowChessConfig, get_data_dir, initialise_data_directories
+from willowchess.variants import ModelStore, built_in_variants
 
 # -------------------------------------------------------------------------
 # Configuration Test Suite
 # -------------------------------------------------------------------------
 
-def test_get_data_dir_default():
-	"""Test get_data_dir without XDG_DATA_HOME set."""
-	env = os.environ.copy()
-	env.pop("XDG_DATA_HOME", None)
-	old_xdg = os.environ.pop("XDG_DATA_HOME", None)
-	try:
-		expected = Path.home() / ".local" / "share" / "WillowChess"
-		assert get_data_dir() == expected
-	finally:
-		if old_xdg is not None:
-			os.environ["XDG_DATA_HOME"] = old_xdg
+def test_get_data_dir_is_home_directory_location(monkeypatch, tmp_path):
+	"""Test runtime data stays under the user's WillowChess home directory."""
+	monkeypatch.setenv("HOME", str(tmp_path))
+	monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "other_data"))
+	assert get_data_dir() == tmp_path / "WillowChess"
+	assert ModelStore().root == tmp_path / "WillowChess" / "models"
 
-def test_get_data_dir_xdg(tmp_path):
-	"""Test get_data_dir with XDG_DATA_HOME set."""
-	old_xdg = os.environ.get("XDG_DATA_HOME")
-	os.environ["XDG_DATA_HOME"] = str(tmp_path)
-	try:
-		expected = tmp_path / "WillowChess"
-		assert get_data_dir() == expected
-	finally:
-		if old_xdg is not None:
-			os.environ["XDG_DATA_HOME"] = old_xdg
-		else:
-			os.environ.pop("XDG_DATA_HOME", None)
+def test_initialise_data_directories_creates_complete_layout(monkeypatch, tmp_path):
+	"""Test startup initialisation creates every known runtime data directory."""
+	monkeypatch.setenv("HOME", str(tmp_path))
+	data_directory = initialise_data_directories()
+	assert data_directory == tmp_path / "WillowChess"
+	for directory_name in ("human_games", "logs", "logs/sessions", "models", "models/custom", "replay_buffer"):
+		assert (data_directory / directory_name).is_dir()
+	model_store = ModelStore(data_directory / "models")
+	for variant in built_in_variants():
+		assert model_store.resolve(variant.name).path.is_dir()
+		assert (data_directory / "replay_buffer" / variant.name).is_dir()
 
 def test_willowchess_config_data_paths():
 	"""Test WillowChessConfig default data directory paths."""
@@ -40,6 +35,9 @@ def test_willowchess_config_data_paths():
 	base_data_dir = get_data_dir()
 	assert Path(config.replay_buffer_dir) == base_data_dir / "replay_buffer"
 	assert Path(config.human_games_dir) == base_data_dir / "human_games"
+	assert Path(config.checkpoint_dir) == base_data_dir / "models"
+	assert Path(config.log_dir) == base_data_dir / "logs"
+	assert config.device == "cuda"
 
 def test_willowchess_config_threads_default():
 	"""Test that self-play worker count and mentor thread count default to all available CPU threads."""
@@ -56,6 +54,8 @@ def test_root_config_yaml_load():
 	assert config.model.num_channels > 0
 	assert config.model.input_planes > 0
 	assert config.training.batch_size > 0
+	assert Path(config.checkpoint_dir).expanduser() == get_data_dir() / "models"
+	assert Path(config.log_dir).expanduser() == get_data_dir() / "logs"
 
 def test_yaml_save_and_load(tmp_path):
 	"""Test saving to and loading from a custom YAML file."""

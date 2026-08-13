@@ -30,6 +30,22 @@ def test_self_play_worker_game_generation():
 	assert game_record.result in (-1.0, 0.0, 1.0)
 	assert all(sample.value_target in (-10_000.0, 0.0, 10_000.0) for sample in game_record.samples)
 
+def test_self_play_worker_batches_configured_games():
+	"""Configured batching produces complete independent records in input order."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	worker = SelfPlayWorker(
+		model,
+		MCTSConfig(num_simulations=2, add_noise=False),
+		SelfPlayConfig(max_game_length=3, inference_batch_size=2),
+		BoardEncoder(),
+		MoveEncoder(),
+		torch.device("cpu"),
+	)
+	records = worker.generate_games(2, random_position_ratio=0.0)
+	assert len(records) == 2
+	assert all(record.num_moves == 3 for record in records)
+	assert all(record.samples for record in records)
+
 def test_replay_buffer_add_sample_save_load():
 	with tempfile.TemporaryDirectory() as tmp_dir:
 		buffer = ReplayBuffer(capacity=100, persist_dir=tmp_dir)
@@ -49,6 +65,19 @@ def test_replay_buffer_add_sample_save_load():
 		loaded = new_buffer.load()
 		assert loaded
 		assert new_buffer.size == 1
+
+def test_replay_buffer_persists_only_in_its_configured_directory(tmp_path):
+	"""Explicit persistence does not rely on the process data directory."""
+	persist_dir = tmp_path / "isolated_buffer"
+	buffer = ReplayBuffer(capacity=2, persist_dir=str(persist_dir))
+	buffer.add_samples([TrainingSample(
+		board_tensor=torch.zeros(20, 8, 8),
+		policy_target=torch.zeros(MoveEncoder.POLICY_SIZE),
+		value_target=0.0,
+	)])
+	buffer.save()
+	assert (persist_dir / "replay_buffer.pt").exists()
+	assert list(tmp_path.iterdir()) == [persist_dir]
 
 def test_replay_buffer_corrupt_load_handling():
 	"""Test that ReplayBuffer.load handles corrupt files gracefully."""
