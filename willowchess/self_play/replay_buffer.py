@@ -8,6 +8,7 @@ import torch
 from typing import Optional
 from collections import deque
 from willowchess.self_play.worker import GameRecord, TrainingSample
+from willowchess.score import value_to_centipawns
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ class ReplayBuffer:
 		save_path = path or os.path.join(self._persist_dir, "replay_buffer.pt")
 		temp_path = save_path + ".tmp"
 		os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
-		torch.save(list(self._buffer), temp_path)
+		torch.save({"format_version": 2, "samples": list(self._buffer)}, temp_path)
 		os.replace(temp_path, save_path)
 
 	def load(self, path: Optional[str] = None) -> bool:
@@ -115,9 +116,15 @@ class ReplayBuffer:
 		if not os.path.exists(load_path):
 			return False
 		try:
-			items = torch.load(load_path, weights_only=False)
+			stored = torch.load(load_path, weights_only=False)
+			is_legacy = isinstance(stored, (list, tuple))
+			items = stored if is_legacy else stored.get("samples") if isinstance(stored, dict) else None
 			if not isinstance(items, (list, tuple)) or not all(isinstance(item, TrainingSample) for item in items):
 				raise TypeError("Replay buffer file does not contain TrainingSample records.")
+			if is_legacy:
+				for sample in items:
+					sample.value_target = value_to_centipawns(sample.value_target)
+				logger.info("Migrated %d replay-buffer labels from bounded values to centipawns.", len(items))
 			self._buffer = deque(items, maxlen=self._capacity)
 			self._is_dirty = True
 			return True

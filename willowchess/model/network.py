@@ -5,6 +5,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from willowchess.config import ModelConfig
+from willowchess.score import VALUE_SCALE_CENTIPAWNS
 
 # -------------------------------------------------------------------------
 # Residual Block Component
@@ -60,7 +61,7 @@ class PolicyHead(nn.Module):
 # -------------------------------------------------------------------------
 
 class ValueHead(nn.Module):
-	"""Value head to output position evaluation."""
+	"""Value head to output a side-to-move centipawn evaluation."""
 
 	def __init__(self, config: ModelConfig):
 		"""Initialise the value head."""
@@ -75,7 +76,7 @@ class ValueHead(nn.Module):
 		out = F.relu(self.bn(self.conv(x)), inplace=True)
 		out = torch.flatten(out, 1)
 		out = F.relu(self.fc1(out), inplace=True)
-		return torch.tanh(self.fc2(out))
+		return VALUE_SCALE_CENTIPAWNS * self.fc2(out)
 
 # -------------------------------------------------------------------------
 # Main Chess Network Architecture

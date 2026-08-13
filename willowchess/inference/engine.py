@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, Dict, List, Tuple
 from willowchess.config import ModelConfig, DifficultyConfig, MCTSConfig
 from willowchess.config.device import DeviceManager
+from willowchess.score import centipawns_to_value
 from willowchess.model.network import ChessNetwork
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.mcts.search import MCTS
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class PositionEvaluation:
 	"""Result of evaluating a chess position."""
-	value: float
+	centipawns: float
 	win_probability: float
 	best_move: chess.Move
 	policy: Dict[chess.Move, float]
@@ -33,6 +34,11 @@ class PositionEvaluation:
 	depth: int
 	nodes_searched: int
 	evaluation_time: float
+
+	@property
+	def value(self) -> float:
+		"""Return the position score in centipawns for compatibility."""
+		return self.centipawns
 
 # -------------------------------------------------------------------------
 # Inference Engine Subsystem
@@ -225,15 +231,15 @@ class InferenceEngine:
 			board, 0.0, depth=target_depth, num_simulations=target_simulations,
 			visit_dist=visit_dist
 		)
-		value = self.mcts.last_root_value
+		centipawns = self.mcts.last_root_centipawns
 		pv = [best_move]
 		eval_time = time.time() - start_time
 		root_node = getattr(self.mcts, 'last_root_node', None)
 		reached_depth = root_node.get_max_depth() if root_node else 0
 		nodes_cnt = root_node.visit_count if root_node else 0
 		return PositionEvaluation(
-			value=value,
-			win_probability=(value + 1) / 2.0,
+			centipawns=centipawns,
+			win_probability=(centipawns_to_value(centipawns) + 1) / 2.0,
 			best_move=best_move,
 			policy=visit_dist,
 			principal_variation=pv,

@@ -114,8 +114,7 @@ class StockfishMentor:
 			probs = torch.softmax(scores_t, dim=0).tolist()
 			analysis = {m: p for m, p in zip(moves, probs)}
 			best_score = scores[0]
-			value = torch.tanh(torch.tensor(best_score / 400.0, dtype=torch.float32)).item()
-			return analysis, value
+			return analysis, float(best_score)
 		except Exception as e:
 			logger.warning("Error analysing position: %s", e)
 			return {}, 0.0

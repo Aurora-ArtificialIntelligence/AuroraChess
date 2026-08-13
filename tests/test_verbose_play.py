@@ -33,10 +33,10 @@ def test_board_display_render_thoughts():
 	child2.visit_count = 4
 	child2.total_value = 0.4
 	root.children = {move1: child1, move2: child2}
-	rendered = BoardDisplay.render_thoughts(board, root, current_depth=10, target_depth=10, eval_value=0.25)
+	rendered = BoardDisplay.render_thoughts(board, root, current_depth=10, target_depth=10, eval_value=25.0)
 	assert "[Thought] Depth 10/10" in rendered or "[Thought] Step 10/10" in rendered
-	assert "Eval: +0.25" in rendered
-	assert "Win: 62.5%" in rendered
+	assert "Eval: +25 cp" in rendered
+	assert "Win: 53.1%" in rendered
 	assert "PV:" in rendered
 	assert "Candidate moves:" in rendered
 	assert "e4" in rendered or "e2e4" in rendered

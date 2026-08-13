@@ -28,6 +28,7 @@ def test_self_play_worker_game_generation():
 	assert isinstance(game_record, GameRecord)
 	assert len(game_record.samples) > 0
 	assert game_record.result in (-1.0, 0.0, 1.0)
+	assert all(sample.value_target in (-10_000.0, 0.0, 10_000.0) for sample in game_record.samples)
 
 def test_replay_buffer_add_sample_save_load():
 	with tempfile.TemporaryDirectory() as tmp_dir:
@@ -57,3 +58,17 @@ def test_replay_buffer_corrupt_load_handling():
 			f.write("not a torch file")
 		buffer = ReplayBuffer(capacity=100)
 		assert not buffer.load(bad_path)
+
+def test_replay_buffer_migrates_legacy_value_targets(tmp_path):
+	"""Legacy buffers convert their bounded value labels to centipawns on load."""
+	legacy_sample = TrainingSample(
+		board_tensor=torch.zeros(20, 8, 8),
+		policy_target=torch.zeros(MoveEncoder.POLICY_SIZE),
+		value_target=1.0,
+	)
+	legacy_path = tmp_path / "legacy_buffer.pt"
+	torch.save([legacy_sample], legacy_path)
+	buffer = ReplayBuffer(capacity=100)
+	assert buffer.load(str(legacy_path))
+	_, _, values = buffer.sample(batch_size=1)
+	assert values.item() == 10_000.0

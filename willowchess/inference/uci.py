@@ -239,7 +239,7 @@ class UCIEngine:
 				should_stop=self.stop_search.is_set
 			)
 			best_move = eval_res.best_move
-			score_cp = int(eval_res.value * 100)
+			score_cp = int(round(eval_res.centipawns))
 			n_nodes = eval_res.nodes_searched
 			reached_depth = getattr(eval_res, 'depth', 1)
 			nps = int(n_nodes / max(0.001, eval_res.evaluation_time))

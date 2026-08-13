@@ -27,7 +27,7 @@ def test_trainer_train_step():
 	boards = torch.randn(2, 20, 8, 8)
 	policies = torch.zeros(2, MoveEncoder.POLICY_SIZE)
 	policies[:, 0] = 1.0
-	values = torch.tensor([1.0, -1.0])
+	values = torch.tensor([100.0, -100.0])
 	stats = trainer.train_step((boards, policies, values))
 	assert "total_loss" in stats
 	assert "policy_loss" in stats
@@ -71,4 +71,4 @@ def test_human_game_processor():
 	for sample in samples:
 		assert sample.board_tensor.shape == (20, 8, 8)
 		assert sample.policy_target.shape == (MoveEncoder.POLICY_SIZE,)
-		assert sample.value_target in (-1.0, 1.0)
+		assert sample.value_target in (-10_000.0, 10_000.0)

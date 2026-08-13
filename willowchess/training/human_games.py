@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Union
 from willowchess.self_play.worker import TrainingSample
 from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.score import result_to_centipawns
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +28,11 @@ class HumanGameProcessor:
 		self.move_encoder = move_encoder
 
 	def _parse_result(self, result: str, turn: chess.Color) -> float:
-		"""Parse PGN result string into a value from current player's perspective."""
+		"""Parse a PGN result into a centipawn mate score for the current turn."""
 		if result == '1-0':
-			return 1.0 if turn == chess.WHITE else -1.0
+			return result_to_centipawns(1.0 if turn == chess.WHITE else -1.0)
 		elif result == '0-1':
-			return -1.0 if turn == chess.WHITE else 1.0
+			return result_to_centipawns(-1.0 if turn == chess.WHITE else 1.0)
 		else:
 			return 0.0
 

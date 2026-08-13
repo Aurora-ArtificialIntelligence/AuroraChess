@@ -3,6 +3,7 @@
 from __future__ import annotations
 import chess
 from typing import Optional
+from willowchess.score import centipawns_to_value, format_centipawns, value_to_centipawns
 
 # -------------------------------------------------------------------------
 # Terminal Board Display Subsystem
@@ -69,12 +70,11 @@ class BoardDisplay:
 		return "\n".join(output)
 
 	@staticmethod
-	def render_evaluation_bar(value: float, width: int = 30) -> str:
+	def render_evaluation_bar(centipawns: float, width: int = 30) -> str:
 		"""Render a simple evaluation bar."""
-		clamped_val = max(min(value, 10.0), -10.0)
-		fill_proportion = (clamped_val + 10.0) / 20.0
+		fill_proportion = (centipawns_to_value(centipawns) + 1.0) / 2.0
 		fill_chars = int(round(fill_proportion * width))
-		bar = f"[{'#' * fill_chars}{' ' * (width - fill_chars)}] {value:+.2f}"
+		bar = f"[{'#' * fill_chars}{' ' * (width - fill_chars)}] {format_centipawns(centipawns)}"
 		return bar
 
 	@staticmethod
@@ -91,7 +91,7 @@ class BoardDisplay:
 	@staticmethod
 	def render_search_info(evaluation: PositionEvaluation) -> str:
 		"""Render search information."""
-		info = f"Eval: {evaluation.value:+.2f} | "
+		info = f"Eval: {format_centipawns(evaluation.centipawns)} | "
 		if hasattr(evaluation, 'depth'):
 			info += f"Depth: {evaluation.depth} | "
 		if hasattr(evaluation, 'nodes_searched'):
@@ -134,10 +134,10 @@ class BoardDisplay:
 						eval_value: float, top_n: int = 5,
 						current_sims: Optional[int] = None) -> str:
 		"""Render the model's thoughts and search statistics."""
-		win_prob = (eval_value + 1) / 2.0 * 100
+		win_prob = (centipawns_to_value(eval_value) + 1.0) / 2.0 * 100
 		sim_str = f" ({current_sims} nodes)" if current_sims else ""
 		output = [
-			f"[Thought] Depth {current_depth}/{target_depth}{sim_str} | Eval: {eval_value:+.2f} (Win: {win_prob:.1f}%)"
+			f"[Thought] Depth {current_depth}/{target_depth}{sim_str} | Eval: {format_centipawns(eval_value)} (Win: {win_prob:.1f}%)"
 		]
 		pv_moves = BoardDisplay.get_principal_variation(root_node, board, max_depth=5)
 		if pv_moves:
@@ -157,7 +157,7 @@ class BoardDisplay:
 					move_str = move.uci()
 				pct = (child.visit_count / max(1, total_visits)) * 100
 				output.append(
-					f"    {i}. {move_str:<6} visits: {child.visit_count:<4} ({pct:5.1f}%) | Q: {child.q_value:+.2f} | P: {child.prior*100:5.1f}%"
+					f"    {i}. {move_str:<6} visits: {child.visit_count:<4} ({pct:5.1f}%) | Q: {format_centipawns(value_to_centipawns(child.q_value))} | P: {child.prior*100:5.1f}%"
 				)
 		return "\n".join(output)
 

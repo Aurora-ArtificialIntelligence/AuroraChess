@@ -9,6 +9,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from typing import Any, Dict, List, Tuple, Optional
 from willowchess.config import MCTSConfig
+from willowchess.score import MATE_CENTIPAWNS, centipawns_to_value
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from .node import MCTSNode
 
@@ -34,7 +35,7 @@ class MCTS:
 		self._board_buffer = None
 
 	@torch.inference_mode()
-	def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float]:
+	def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float, float]:
 		"""Evaluate a board position using the neural network."""
 		if self.network is None:
 			from willowchess.errors import MCTSError
@@ -58,8 +59,8 @@ class MCTS:
 		logits = logits.squeeze(0)
 		logits = torch.where(mask > 0, logits, self.neg_inf)
 		policy = F.softmax(logits, dim=0)
-		value = value_tensor.item()
-		return policy.cpu(), value
+		centipawns = value_tensor.item()
+		return policy.cpu(), centipawns_to_value(centipawns), centipawns
 
 	def _expand(self, node: MCTSNode, board: chess.Board, policy: torch.Tensor) -> None:
 		"""Expand a node in the MCTS tree."""
@@ -128,10 +129,12 @@ class MCTS:
 		self.last_root_node = root
 		if board.is_game_over(claim_draw=True):
 			self.last_root_value = self._get_terminal_value(board)
+			self.last_root_centipawns = self.last_root_value * MATE_CENTIPAWNS
 			return {}
-		policy, value = self._evaluate(board)
+		policy, value, centipawns = self._evaluate(board)
 		self._expand(root, board, policy)
 		self.last_root_value = value
+		self.last_root_centipawns = centipawns
 		should_add_noise = add_noise if add_noise is not None else getattr(self.config, 'add_noise', True)
 		if should_add_noise:
 			self._add_dirichlet_noise(root)
@@ -198,16 +201,16 @@ class MCTS:
 					node.is_terminal = True
 					node.terminal_value = value
 				else:
-					policy, value = self._evaluate(scratch_board)
+					policy, value, _ = self._evaluate(scratch_board)
 					if not node.is_expanded() and node.depth < target_depth:
 						self._expand(node, scratch_board, policy)
 			self._backpropagate(search_path, value)
 			for _ in range(moves_pushed):
 				scratch_board.pop()
 			if callback and (sim_i % 25 == 0 or sim_i >= max_sim_cap):
-				callback(board, root, current_max_depth, target_depth, self.last_root_value)
+				callback(board, root, current_max_depth, target_depth, self.last_root_centipawns)
 		if callback:
-			callback(board, root, current_max_depth, target_depth, self.last_root_value)
+			callback(board, root, current_max_depth, target_depth, self.last_root_centipawns)
 		return self._get_visit_distribution(root)
 
 	def search_with_value(self, board: chess.Board, depth: Optional[int] = None,
@@ -216,12 +219,12 @@ class MCTS:
 						  callback: Optional[Any] = None,
 						  time_limit: Optional[float] = None,
 						  should_stop: Optional[Any] = None) -> Tuple[Dict[chess.Move, float], float]:
-		"""Run MCTS search and return both visit distribution and root evaluation value."""
+		"""Run MCTS search and return visit distribution with root centipawns."""
 		visit_dist = self.search(
 			board, depth=depth, num_simulations=num_simulations, add_noise=add_noise,
 			callback=callback, time_limit=time_limit, should_stop=should_stop
 		)
-		return visit_dist, getattr(self, 'last_root_value', 0.0)
+		return visit_dist, getattr(self, 'last_root_centipawns', 0.0)
 
 	def get_action_probabilities(self, board: chess.Board, temperature: float = 1.0,
 								 depth: Optional[int] = None,

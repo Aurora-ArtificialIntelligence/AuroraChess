@@ -25,7 +25,8 @@ def test_inference_engine_from_network():
 	assert move in board.legal_moves
 	eval_result = engine.evaluate_board(board)
 	assert isinstance(eval_result, PositionEvaluation)
-	assert -1.0 <= eval_result.value <= 1.0
+	assert isinstance(eval_result.centipawns, float)
+	assert eval_result.value == eval_result.centipawns
 	assert 0.0 <= eval_result.win_probability <= 1.0
 
 def test_inference_engine_difficulty():

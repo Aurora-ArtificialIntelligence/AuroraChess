@@ -26,7 +26,7 @@
 
 ## Key Features
 
-- **AlphaZero Dual-Head Architecture**: Deep residual neural network (`ChessNetwork`) featuring a policy head predicting move probability distributions across 4,672 move actions and a value head predicting board evaluation in the range \([-1, 1]\).
+- **AlphaZero Dual-Head Architecture**: Deep residual neural network (`ChessNetwork`) featuring a policy head predicting move probability distributions across 4,672 move actions and a value head predicting a side-to-move centipawn evaluation. Terminal wins and losses use `+10000 cp` and `-10000 cp` mate-score sentinels.
 - **Monte Carlo Tree Search (MCTS)**: PUCT-guided search with Dirichlet noise injection at the root node for exploration, virtual loss for parallel worker simulations, first-play urgency (FPU) penalties, and search tree reuse between moves.
 - **Self-Play & Replay Buffer**: Automated game generation pipeline storing game transitions in a high-throughput experience replay buffer for off-policy neural network training.
 - **Competitive Evaluation & Promotion**: Automated evaluator matches between challenger networks and the current champion model to ensure continuous progression with win-rate thresholds.

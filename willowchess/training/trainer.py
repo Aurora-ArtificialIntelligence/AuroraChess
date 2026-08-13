@@ -7,6 +7,7 @@ from typing import Optional, Any
 from willowchess.config import TrainingConfig
 from willowchess.model.network import ChessNetwork
 from willowchess.config.device import DeviceManager
+from willowchess.score import centipawns_to_value_tensor
 from willowchess.self_play.replay_buffer import ReplayBuffer
 
 # -------------------------------------------------------------------------
@@ -75,7 +76,10 @@ class Trainer:
 			log_probs = F.log_softmax(policy_logits, dim=1)
 			policy_loss = -torch.sum(policy_targets * log_probs) / boards.size(0)
 			value = value.view(-1)
-			value_loss = F.mse_loss(value, value_targets)
+			value_loss = F.mse_loss(
+				centipawns_to_value_tensor(value),
+				centipawns_to_value_tensor(value_targets),
+			)
 			total_loss = (self.policy_loss_weight * policy_loss + self.value_loss_weight * value_loss)
 		self.scaler.scale(total_loss).backward()
 		self.scaler.unscale_(self.optimiser)

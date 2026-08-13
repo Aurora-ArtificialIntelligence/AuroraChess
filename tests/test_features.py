@@ -33,14 +33,15 @@ def test_position_evaluation_interface():
 	eval_res = engine.evaluate_position(fen_start)
 	assert isinstance(eval_res, PositionEvaluation)
 	assert isinstance(eval_res.best_move, chess.Move)
-	assert -1.0 <= eval_res.value <= 1.0
+	assert isinstance(eval_res.centipawns, float)
+	assert eval_res.value == eval_res.centipawns
 	assert 0.0 <= eval_res.win_probability <= 1.0
 	assert eval_res.nodes_searched > 0
 	assert len(eval_res.policy) > 0
 	raw_policy, raw_val = engine.get_raw_evaluation(chess.Board(fen_start))
 	assert isinstance(raw_policy, dict)
 	assert len(raw_policy) == len(list(chess.Board(fen_start).legal_moves))
-	assert -1.0 <= raw_val <= 1.0
+	assert isinstance(raw_val, float)
 
 def test_difficulty_levels():
 	"""Test difficulty levels and degraded performance."""

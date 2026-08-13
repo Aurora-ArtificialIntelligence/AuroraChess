@@ -13,6 +13,7 @@ from willowchess.mcts.search import MCTS
 from willowchess.environment.board import BoardEncoder, MoveEncoder
 from willowchess.environment.game import GameState
 from willowchess.environment.positions import RandomPositionGenerator
+from willowchess.score import result_to_centipawns
 from willowchess.variants import VariantDefinition, get_variant
 
 # -------------------------------------------------------------------------
@@ -21,7 +22,7 @@ from willowchess.variants import VariantDefinition, get_variant
 
 @dataclass
 class TrainingSample:
-	"""A single sample for neural network training."""
+	"""A training sample with a side-to-move centipawn value target."""
 	board_tensor: torch.Tensor
 	policy_target: torch.Tensor
 	value_target: float
@@ -71,7 +72,8 @@ class SelfPlayWorker:
 		final_result = game.get_result(chess.WHITE)
 		training_samples = []
 		for board_tensor, policy_target, player_to_move in samples:
-			val_target = final_result if player_to_move == chess.WHITE else -final_result
+			result = final_result if player_to_move == chess.WHITE else -final_result
+			val_target = result_to_centipawns(result)
 			training_samples.append(TrainingSample(
 				board_tensor=board_tensor,
 				policy_target=policy_target,
