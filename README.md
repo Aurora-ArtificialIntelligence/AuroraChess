@@ -232,9 +232,9 @@ All runtime exceptions derive from `WillowChessError` in `willowchess/errors.py`
 
 ## Logging & Traceability
 
-Every CLI and UCI session writes an LLM-oriented, newline-delimited JSON trace. The default location is `$XDG_STATE_HOME/willowchess/logs/sessions/<session-id>/`, falling back to `~/.local/state/willowchess/logs/sessions/<session-id>/`, with one `events.jsonl` event stream and a `session.json` manifest. If that location is unavailable, WillowChess writes to `/tmp/willowchess/logs/` and records the fallback in the trace. The log directory is excluded from version control.
+Every CLI and UCI session writes one verbose, LLM-oriented plain-text log file. By default it is stored at `~/WillowChess/logs/<session-id>.log`; if that location is unavailable, WillowChess writes to `/tmp/willowchess/logs/<session-id>.log` and records the fallback in the log. The log directory is excluded from version control.
 
-Each event is self-contained and includes a schema version, UTC timestamp, ordered event ID, parent event ID, session ID, operation ID, severity, source file/line/function, process and thread identity, event name, human-readable message, and structured data. Exceptions additionally contain their type, message, traceback, and WillowChess error-card fields where present. This makes a single log directly usable as context for an LLM or as input to conventional JSON tooling.
+The opening block records the session metadata, including the command, working directory, process, Python version, and configured log levels. Each subsequent event is a self-contained, consistently labelled text block with UTC timestamp, ordered event ID, parent event ID, session ID, operation ID, severity, source file/line/function, process and thread identity, event name, human-readable message, and fully expanded structured data. Exceptions additionally contain their type, message, traceback, and WillowChess error-card fields where present. This makes one log directly usable as context for an LLM while remaining practical to inspect in a terminal.
 
 Existing calls to Python's standard `logging` library are persisted automatically. Core paths also produce detailed named events for MCTS position evaluations and searches, self-play games and moves, training steps, and inference requests. Values with keys such as `token`, `password`, `secret`, or `api_key` are redacted before they reach disk.
 
@@ -242,7 +242,7 @@ Existing calls to Python's standard `logging` library are persisted automaticall
 # Persist full DEBUG diagnostics to a chosen location
 willowchess --log-dir /var/tmp/willowchess-logs --log-level DEBUG train --generations 1
 
-# Keep a quiet terminal while retaining the full JSONL trace
+# Keep a quiet terminal while retaining the full persistent log
 willowchess --console-log-level WARNING analyse "<fen>"
 ```
 

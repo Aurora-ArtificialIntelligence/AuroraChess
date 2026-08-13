@@ -22,7 +22,7 @@ def test_initialise_data_directories_creates_complete_layout(monkeypatch, tmp_pa
 	monkeypatch.setenv("HOME", str(tmp_path))
 	data_directory = initialise_data_directories()
 	assert data_directory == tmp_path / "WillowChess"
-	for directory_name in ("human_games", "logs", "logs/sessions", "models", "models/custom", "replay_buffer"):
+	for directory_name in ("human_games", "logs", "models", "models/custom", "replay_buffer"):
 		assert (data_directory / directory_name).is_dir()
 	model_store = ModelStore(data_directory / "models")
 	for variant in built_in_variants():

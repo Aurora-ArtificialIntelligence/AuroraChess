@@ -37,7 +37,7 @@ def initialise_data_directories() -> Path:
 		for variant in built_in_variants():
 			(replay_buffer_directory / variant.name).mkdir(parents=True, exist_ok=True)
 		(data_directory / "human_games").mkdir(exist_ok=True)
-		(data_directory / "logs" / "sessions").mkdir(parents=True, exist_ok=True)
+		(data_directory / "logs").mkdir(parents=True, exist_ok=True)
 	except OSError as error:
 		raise ConfigError(
 			message="Could not initialise the WillowChess data directory.",

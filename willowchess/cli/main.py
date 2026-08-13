@@ -801,7 +801,7 @@ def main() -> None:
 		command=args.command,
 		arguments=vars(args),
 		log_session_id=session.session_id,
-		log_events_path=session.events_path,
+		log_path=session.log_path,
 	)
 	if args.command is None:
 		parser.print_help()
@@ -835,7 +835,7 @@ def main_uci() -> None:
 		"uci.server_started",
 		"Starting UCI server with stdout reserved for protocol messages.",
 		log_session_id=session.session_id,
-		log_events_path=session.events_path,
+		log_path=session.log_path,
 	)
 	handle_uci(argparse.Namespace())
 

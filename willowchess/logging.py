@@ -1,13 +1,13 @@
 from __future__ import annotations
-"""Structured, traceable JSONL logging for WillowChess."""
+"""Human-readable, traceable single-file logging for WillowChess."""
 
 import json
 import logging
 import os
 import re
 import sys
-import threading
 import tempfile
+import threading
 import traceback
 import uuid
 from contextlib import contextmanager
@@ -18,12 +18,14 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Generator, Mapping, Optional
 
-_SCHEMA_VERSION = "willowchess.log.v1"
+_SCHEMA_VERSION = "willowchess.log.v2.text"
 _DEFAULT_FILE_LEVEL = "DEBUG"
 _DEFAULT_CONSOLE_LEVEL = "INFO"
 _MAX_VALUE_LENGTH = 4_096
 _SENSITIVE_KEY_PATTERN = re.compile(r"(?:api[._-]?key|authori[sz]ation|credential|pass(?:word)?|secret|token)", re.IGNORECASE)
 _STANDARD_RECORD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
+_SESSION_SEPARATOR = "=" * 80
+_EVENT_SEPARATOR = "-" * 80
 _session_id: ContextVar[Optional[str]] = ContextVar("willowchess_log_session_id", default=None)
 _operation_id: ContextVar[Optional[str]] = ContextVar("willowchess_log_operation_id", default=None)
 _parent_event_id: ContextVar[Optional[str]] = ContextVar("willowchess_log_parent_event_id", default=None)
@@ -38,8 +40,7 @@ class LoggingSession:
 
 	session_id: str
 	directory: Path
-	events_path: Path
-	manifest_path: Path
+	log_path: Path
 
 
 def _utc_timestamp() -> str:
@@ -56,7 +57,7 @@ def _next_event_id(session_id: str) -> str:
 
 
 def _normalise(value: Any, *, depth: int = 0) -> Any:
-	"""Convert diagnostic values into bounded, JSON-safe data."""
+	"""Convert diagnostic values into bounded, safe data for the text log."""
 	if depth >= 6:
 		return "<maximum nesting depth reached>"
 	if value is None or isinstance(value, (bool, int, float, str)):
@@ -85,7 +86,7 @@ def _normalise(value: Any, *, depth: int = 0) -> Any:
 
 
 def _serialise_exception(error: BaseException) -> dict[str, Any]:
-	"""Build a structured exception payload, including WillowChess diagnostics."""
+	"""Build a complete, safe exception payload for persistent diagnostics."""
 	payload: dict[str, Any] = {
 		"type": error.__class__.__name__,
 		"message": str(error),
@@ -97,11 +98,16 @@ def _serialise_exception(error: BaseException) -> dict[str, Any]:
 	return payload
 
 
-class LLMJsonFormatter(logging.Formatter):
-	"""Render each log record as an independent, LLM-readable JSON object."""
+def _format_data(value: Any) -> str:
+	"""Render normalised data as indented, deterministic plain text."""
+	return json.dumps(_normalise(value), ensure_ascii=False, indent=2, sort_keys=True, default=str)
+
+
+class WillowSessionFormatter(logging.Formatter):
+	"""Render standard logging records as verbose blocks in one session file."""
 
 	def format(self, record: logging.LogRecord) -> str:
-		"""Format a record without allowing serialisation failures to hide diagnostics."""
+		"""Format a record without letting diagnostic rendering hide the event."""
 		session_id = _session_id.get() or "unconfigured"
 		event_id = _next_event_id(session_id)
 		data = {
@@ -112,29 +118,29 @@ class LLMJsonFormatter(logging.Formatter):
 		context_data = _normalise(_context_data.get())
 		if context_data:
 			data = {"context": context_data, **data}
-		payload: dict[str, Any] = {
-			"schema_version": _SCHEMA_VERSION,
-			"event_id": event_id,
-			"parent_event_id": _parent_event_id.get(),
-			"session_id": session_id,
-			"operation_id": _operation_id.get(),
-			"timestamp": _utc_timestamp(),
-			"level": record.levelname,
-			"event": data.pop("event", "log.message"),
-			"message": record.getMessage(),
-			"logger": record.name,
-			"source": {"file": record.pathname, "line": record.lineno, "function": record.funcName},
-			"process": {"id": record.process, "name": record.processName},
-			"thread": {"id": record.thread, "name": record.threadName},
-			"data": data,
-		}
-		if record.exc_info:
-			payload["exception"] = _serialise_exception(record.exc_info[1])
+		event = data.pop("event", "log.message")
+		lines = [
+			_EVENT_SEPARATOR,
+			f"[{_utc_timestamp()}] [{record.levelname}] {event}",
+			f"Event ID: {event_id}",
+			f"Parent event ID: {_parent_event_id.get() or '<none>'}",
+			f"Session ID: {session_id}",
+			f"Operation ID: {_operation_id.get() or '<none>'}",
+			f"Logger: {record.name}",
+			f"Source: {record.pathname}:{record.lineno} in {record.funcName}()",
+			f"Process: {record.process} ({record.processName})",
+			f"Thread: {record.thread} ({record.threadName})",
+			"Message:",
+			f"  {record.getMessage()}",
+		]
+		if data:
+			lines.extend(("Data:", _format_data(data)))
+		if record.exc_info and record.exc_info[1] is not None:
+			exception = _serialise_exception(record.exc_info[1])
+			traceback_text = "".join(exception.pop("traceback"))
+			lines.extend(("Exception:", _format_data(exception), "Traceback:", traceback_text.rstrip()))
 		_parent_event_id.set(event_id)
-		try:
-			return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
-		except (TypeError, ValueError) as error:
-			return json.dumps({"schema_version": _SCHEMA_VERSION, "event": "logging.serialisation_failed", "message": str(error)})
+		return "\n".join(lines)
 
 
 def _level(value: str | int) -> int:
@@ -157,11 +163,38 @@ def _temporary_log_directory() -> Path:
 	return Path(tempfile.gettempdir()) / "willowchess" / "logs"
 
 
-def _session_directory(log_directory: Path, session_id: str) -> Path:
-	"""Create and return the session-scoped directory used for persistent traces."""
-	directory = log_directory / "sessions" / session_id
-	directory.mkdir(parents=True, exist_ok=False)
-	return directory
+def _create_log_path(log_directory: Path, session_id: str) -> Path:
+	"""Create the direct log root and return this session's only file path."""
+	log_directory.mkdir(parents=True, exist_ok=True)
+	return log_directory / f"{session_id}.log"
+
+
+def _write_session_header(
+	log_path: Path,
+	*,
+	session_id: str,
+	file_level: int,
+	console_level: int,
+	console_enabled: bool,
+) -> None:
+	"""Write the session metadata header to the only persistent log file."""
+	header = [
+		_SESSION_SEPARATOR,
+		"WillowChess diagnostic session",
+		_SESSION_SEPARATOR,
+		f"Schema version: {_SCHEMA_VERSION}",
+		f"Session ID: {session_id}",
+		f"Started at: {_utc_timestamp()}",
+		f"Log file: {log_path}",
+		f"Working directory: {Path.cwd()}",
+		f"Process ID: {os.getpid()}",
+		f"Command: {_format_data(sys.argv)}",
+		f"Python: {sys.version}",
+		f"Persistent file level: {logging.getLevelName(file_level)}",
+		f"Console level: {logging.getLevelName(console_level) if console_enabled else '<disabled>'}",
+		_EVENT_SEPARATOR,
+	]
+	log_path.write_text("\n".join(header) + "\n", encoding="utf-8")
 
 
 def configure_logging(
@@ -172,7 +205,7 @@ def configure_logging(
 	console_enabled: bool = True,
 	force: bool = False,
 ) -> LoggingSession:
-	"""Configure a new JSONL diagnostic session and optional human console output.
+	"""Configure one human-readable diagnostic file and optional console output.
 
 	Examples:
 		configure_logging("logs", file_level="DEBUG")
@@ -185,35 +218,36 @@ def configure_logging(
 	session_id = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 	fallback_error: OSError | None = None
 	try:
-		session_directory = _session_directory(resolved_directory, session_id)
+		log_path = _create_log_path(resolved_directory, session_id)
+		_write_session_header(
+			log_path,
+			session_id=session_id,
+			file_level=resolved_file_level,
+			console_level=resolved_console_level,
+			console_enabled=console_enabled,
+		)
 	except OSError as error:
 		if configured_explicitly:
 			raise
 		fallback_error = error
 		resolved_directory = _temporary_log_directory().resolve()
-		session_directory = _session_directory(resolved_directory, session_id)
-	events_path = session_directory / "events.jsonl"
-	manifest_path = session_directory / "session.json"
-	manifest = {
-		"schema_version": _SCHEMA_VERSION,
-		"session_id": session_id,
-		"started_at": _utc_timestamp(),
-		"events_path": str(events_path),
-		"cwd": str(Path.cwd()),
-		"process_id": os.getpid(),
-		"command": sys.argv,
-		"python": sys.version,
-	}
-	manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+		log_path = _create_log_path(resolved_directory, session_id)
+		_write_session_header(
+			log_path,
+			session_id=session_id,
+			file_level=resolved_file_level,
+			console_level=resolved_console_level,
+			console_enabled=console_enabled,
+		)
 	root_logger = logging.getLogger()
 	if force:
 		for handler in root_logger.handlers[:]:
 			root_logger.removeHandler(handler)
 			handler.close()
 	root_logger.setLevel(logging.DEBUG)
-	file_handler = logging.FileHandler(events_path, mode="a", encoding="utf-8")
+	file_handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
 	file_handler.setLevel(resolved_file_level)
-	file_handler.setFormatter(LLMJsonFormatter())
+	file_handler.setFormatter(WillowSessionFormatter())
 	root_logger.addHandler(file_handler)
 	if console_enabled:
 		console_handler = logging.StreamHandler()
@@ -233,16 +267,15 @@ def configure_logging(
 			},
 		)
 	logging.getLogger(__name__).info(
-		"Structured logging session initialised.",
+		"Human-readable logging session initialised.",
 		extra={
 			"event": "logging.session_started",
-			"events_path": events_path,
-			"manifest_path": manifest_path,
+			"log_path": log_path,
 			"file_level": logging.getLevelName(resolved_file_level),
 			"console_level": logging.getLevelName(resolved_console_level) if console_enabled else None,
 		},
 	)
-	return LoggingSession(session_id, session_directory, events_path, manifest_path)
+	return LoggingSession(session_id, resolved_directory, log_path)
 
 
 def log_event(
@@ -254,7 +287,7 @@ def log_event(
 	exc_info: bool = False,
 	**data: Any,
 ) -> None:
-	"""Record a named event with explicit machine-readable supporting data.
+	"""Record a named event with explicit supporting data.
 
 	Examples:
 		log_event(logger, logging.INFO, "mcts.search_started", "Starting MCTS search.", depth=12)

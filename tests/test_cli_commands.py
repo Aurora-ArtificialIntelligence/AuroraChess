@@ -59,5 +59,5 @@ def test_cli_play_defaults_to_cuda_device_selection(monkeypatch, tmp_path):
 		main()
 	args = mock_handle_play.call_args.args[0]
 	assert args.device == "cuda"
-	for directory_name in ("models/custom", "replay_buffer/standard", "human_games", "logs/sessions"):
+	for directory_name in ("models/custom", "replay_buffer/standard", "human_games", "logs"):
 		assert (tmp_path / "WillowChess" / directory_name).is_dir()

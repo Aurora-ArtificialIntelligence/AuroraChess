@@ -57,9 +57,9 @@ All custom exceptions derive from `WillowChessError` in `willowchess/errors.py`.
 
 ### Mandatory Recent Log Review for AI Agents
 
-Before diagnosing an issue, changing source code, or reporting a task as complete, AI agents **MUST** inspect the most recent relevant WillowChess JSONL log session. Review `session.json` first, then the latest events in `events.jsonl`, following `session_id`, `operation_id`, `event_id`, and `parent_event_id` to reconstruct the execution path. Treat the trace as primary operational evidence alongside tests and source inspection.
+Before diagnosing an issue, changing source code, or reporting a task as complete, AI agents **MUST** inspect the most recent relevant WillowChess session log. Review the opening metadata block first, then the latest event blocks, following `session_id`, `operation_id`, `event_id`, and `parent_event_id` to reconstruct the execution path. Treat the trace as primary operational evidence alongside tests and source inspection.
 
-- Resolve the log root in this order: the explicit `--log-dir` used for the run; `WILLOWCHESS_LOG_DIR`; `$XDG_STATE_HOME/willowchess/logs`; `~/.local/state/willowchess/logs`; then `/tmp/willowchess/logs/` if the state directory was unavailable.
+- Resolve the log root in this order: the explicit `--log-dir` used for the run; `WILLOWCHESS_LOG_DIR`; `~/WillowChess/logs`; then `/tmp/willowchess/logs/` if the home directory was unavailable.
 - Focus first on `ERROR` and `WARNING` events, structured exception payloads, and events from the subsystem being changed. Inspect adjacent `DEBUG` events to establish the causal sequence, rather than relying on a single failure message.
 - Do not discard, edit, or fabricate log records. If no relevant session exists, state that explicitly and run the smallest safe reproducer needed to create one before making diagnosis-led changes.
 
