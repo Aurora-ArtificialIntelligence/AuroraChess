@@ -3,6 +3,7 @@
 from __future__ import annotations
 import math
 import random
+import time
 import logging
 import chess
 import torch
@@ -14,6 +15,7 @@ from willowchess.environment.positions import RandomPositionGenerator
 from willowchess.mcts.search import MCTS
 from willowchess.model.network import ChessNetwork
 from willowchess.variants import VariantDefinition, get_variant
+from willowchess.logging import log_event
 
 logger = logging.getLogger(__name__)
 
@@ -104,34 +106,39 @@ class ModelEvaluator:
 			self.move_encoder,
 			self.device,
 		)
-		for game_idx in range(games_to_play):
-			challenger_is_white = game_idx % 2 == 0
-			if challenger_is_white:
-				white_mcts = challenger_mcts
-				black_mcts = champion_mcts
+		batch_size = self._resolved_inference_batch_size()
+		for first_game in range(0, games_to_play, batch_size):
+			game_indices = range(first_game, min(games_to_play, first_game + batch_size))
+			if batch_size == 1:
+				game_idx = first_game
+				challenger_is_white = game_idx % 2 == 0
+				white_mcts = challenger_mcts if challenger_is_white else champion_mcts
+				black_mcts = champion_mcts if challenger_is_white else challenger_mcts
+				result_for_white, num_moves = self.play_single_game(
+					white_mcts, black_mcts, opening_random_moves=(game_idx // 2) % 5 * 2
+				)
+				batch_results = [(game_idx, challenger_is_white, result_for_white, num_moves)]
 			else:
-				white_mcts = champion_mcts
-				black_mcts = challenger_mcts
-			opening_rand_moves = (game_idx // 2) % 5 * 2
-			result_for_white, num_moves = self.play_single_game(
-				white_mcts, black_mcts, opening_random_moves=opening_rand_moves
-			)
-			total_moves += num_moves
-			if result_for_white == 0.5:
-				draws += 1
-			elif (result_for_white == 1.0) == challenger_is_white:
-				wins += 1
-			else:
-				losses += 1
-			logger.info(
-				"Evaluation game %d/%d: %s (%d moves)",
-				game_idx + 1,
-				games_to_play,
-				"challenger win"
-				if (result_for_white == 1.0) == challenger_is_white
-				else ("champion win" if (result_for_white == 0.0) == challenger_is_white else "draw"),
-				num_moves,
-			)
+				batch_results = self._play_game_batch(
+					list(game_indices), challenger_mcts, champion_mcts
+				)
+			for game_idx, challenger_is_white, result_for_white, num_moves in batch_results:
+				total_moves += num_moves
+				if result_for_white == 0.5:
+					draws += 1
+				elif (result_for_white == 1.0) == challenger_is_white:
+					wins += 1
+				else:
+					losses += 1
+				logger.info(
+					"Evaluation game %d/%d: %s (%d moves)",
+					game_idx + 1,
+					games_to_play,
+					"challenger win"
+					if (result_for_white == 1.0) == challenger_is_white
+					else ("champion win" if (result_for_white == 0.0) == challenger_is_white else "draw"),
+					num_moves,
+				)
 		return MatchResult(
 			wins=wins,
 			draws=draws,
@@ -143,6 +150,86 @@ class ModelEvaluator:
 	def should_promote(self, result: MatchResult) -> bool:
 		"""Whether the challenger should become the new best model."""
 		return result.win_rate >= self.config.promotion_threshold
+
+	def _resolved_inference_batch_size(self) -> int:
+		"""Resolve the evaluation batch size for the active compute device."""
+		configured_size = getattr(self.config, "inference_batch_size", 0)
+		if configured_size > 0:
+			return configured_size
+		return 192 if self.device.type == "cuda" else 1
+
+	def _play_game_batch(
+		self,
+		game_indices: list[int],
+		challenger_mcts: MCTS,
+		champion_mcts: MCTS,
+	) -> list[tuple[int, bool, float, int]]:
+		"""Play evaluation games in lockstep, batching each model's searches."""
+		batch_started = time.perf_counter()
+		games: list[dict[str, Any]] = []
+		for game_idx in game_indices:
+			board = self.variant.create_board()
+			num_moves = 0
+			for _ in range((game_idx // 2) % 5 * 2):
+				if board.is_game_over(claim_draw=True) or num_moves >= 512:
+					break
+				legal_moves = list(board.legal_moves)
+				if not legal_moves:
+					break
+				board.push(random.choice(legal_moves))
+				num_moves += 1
+			games.append({
+				"game_idx": game_idx,
+				"board": board,
+				"challenger_is_white": game_idx % 2 == 0,
+				"num_moves": num_moves,
+			})
+		active_games = [game for game in games if not game["board"].is_game_over(claim_draw=True) and game["num_moves"] < 512]
+		while active_games:
+			search_groups: dict[MCTS, list[dict[str, Any]]] = {
+				challenger_mcts: [],
+				champion_mcts: [],
+			}
+			for game in active_games:
+				is_challenger_turn = game["challenger_is_white"] == (game["board"].turn == chess.WHITE)
+				search_groups[challenger_mcts if is_challenger_turn else champion_mcts].append(game)
+			for mcts, grouped_games in search_groups.items():
+				if not grouped_games:
+					continue
+				boards = [game["board"] for game in grouped_games]
+				visit_distributions = mcts.search_many(boards, add_noise=False) if len(boards) > 1 else [
+					mcts.search(boards[0], add_noise=False)
+				]
+				for game, visit_distribution in zip(grouped_games, visit_distributions):
+					if visit_distribution:
+						move = max(visit_distribution, key=visit_distribution.get)
+					else:
+						legal_moves = list(game["board"].legal_moves)
+						if not legal_moves:
+							continue
+						move = legal_moves[0]
+					game["board"].push(move)
+					game["num_moves"] += 1
+			active_games = [
+				game for game in active_games
+				if not game["board"].is_game_over(claim_draw=True) and game["num_moves"] < 512
+			]
+		results = []
+		for game in games:
+			outcome = game["board"].outcome(claim_draw=True)
+			result_for_white = 0.5 if outcome is None or outcome.winner is None else (
+				1.0 if outcome.winner == chess.WHITE else 0.0
+			)
+			results.append((game["game_idx"], game["challenger_is_white"], result_for_white, game["num_moves"]))
+		log_event(
+			logger,
+			logging.DEBUG,
+			"evaluation.game_batch_completed",
+			"Completed batched challenger evaluation games.",
+			games=len(games),
+			duration_seconds=round(time.perf_counter() - batch_started, 6),
+		)
+		return results
 
 	def play_single_game(
 		self,

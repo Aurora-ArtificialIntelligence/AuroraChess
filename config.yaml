@@ -30,8 +30,8 @@ model:
 # ==============================================================================
 
 mcts:
-  depth: 48                   # Maximum tree depth limit for MCTS search
-  num_simulations: 250        # Number of MCTS simulations/expansions run per move decision
+  depth: 16                   # Maximum tree depth limit for MCTS search
+  num_simulations: 64         # Fast profile: number of MCTS simulations/expansions per self-play move
   c_puct: 2.0                 # PUCT exploration coefficient balancing value vs. prior move exploration
   dirichlet_alpha: 0.3        # Dirichlet noise shape parameter (tuned for chess average branching factor ~30-35)
   dirichlet_epsilon: 0.25     # Weight of Dirichlet noise added to root move prior probabilities for exploration
@@ -53,8 +53,8 @@ self_play:
   random_position_ratio: 0.10  # Fraction of games initialized from randomized opening positions for dataset diversity
   random_position_min_moves: 8 # Minimum random ply played from standard start position when generating random openings
   random_position_max_moves: 24 # Maximum random ply played from standard start position when generating random openings
-  num_workers: 4                # Parallel self-play workers; limits CPU contention on a laptop CPU
-  inference_batch_size: 0       # Leaf-evaluation batch size; 0 uses 8 on CUDA and 1 on CPU
+  num_workers: 4                # Reserved compatibility setting; self-play uses one batched GPU inference stream
+  inference_batch_size: 48     # Fastest tested concurrent game-tree batch on this RTX 3050; lower this if CUDA memory is constrained
 
 # ==============================================================================
 
@@ -76,7 +76,7 @@ training:
   max_grad_norm: 1.0            # Maximum gradient norm threshold for gradient clipping
   replay_buffer_size: 100000    # Maximum number of position samples stored in experience replay buffer
   min_buffer_size: 2000         # Minimum sample count in replay buffer required before training begins
-  games_per_generation: 32       # Self-play games generated per training generation
+  games_per_generation: 48       # Fast profile: fills the measured RTX 3050 concurrent-game inference batch
   training_steps_per_generation: 100 # Gradient update steps performed per generation
   checkpoint_interval: 50       # Interval (in generations) for saving checkpoint models
   use_amp: true                 # Automatic Mixed Precision; enabled for improved RTX 3050 performance and VRAM efficiency
@@ -92,10 +92,12 @@ training:
 # ==============================================================================
 
 evaluation:
-  num_games: 40                # Number of evaluation games between challenger and incumbent baseline models
+  num_games: 8                 # Fast profile: number of challenger-versus-champion promotion games
   promotion_threshold: 0.55    # Minimum win-rate fraction (55%) required for challenger to become new baseline model
-  depth_per_move: 48            # MCTS search depth limit during evaluation games
-  simulations_per_move: 250     # MCTS simulations per move during evaluation games
+  depth_per_move: 16            # MCTS search depth limit during evaluation games
+  simulations_per_move: 64      # Fast profile: MCTS simulations per move during evaluation games
+  inference_batch_size: 192     # Fastest tested concurrent evaluation-game batch on this RTX 3050; lower this if CUDA memory is constrained
+  interval_generations: 10      # Fast profile: run promotion matches every tenth generation
   stockfish_path: null          # Custom path to Stockfish binary (null = auto-discover in system PATH)
   stockfish_elo: 1500           # Stockfish Elo strength limit during benchmark matches
   stockfish_time_limit: 0.5     # Time limit in seconds per move for Stockfish evaluation games

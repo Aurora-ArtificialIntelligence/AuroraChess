@@ -42,6 +42,13 @@ def test_board_display_render_thoughts():
 	assert "e4" in rendered or "e2e4" in rendered
 	assert "d4" in rendered or "d2d4" in rendered
 
+def test_board_display_uses_a_visible_foreground_for_black_pieces():
+	board = chess.Board("8/8/8/8/8/8/8/k7 w - - 0 1")
+	rendered = BoardDisplay.render_board(board)
+	assert BoardDisplay.DARK_SQUARE in rendered
+	assert BoardDisplay.BLACK_PIECE in rendered
+	assert BoardDisplay.BLACK_PIECE != '\033[30m'
+
 def test_mcts_search_callback():
 	model_config = ModelConfig(num_blocks=2, num_channels=32)
 	model = create_model(model_config)

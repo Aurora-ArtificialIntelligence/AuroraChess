@@ -156,6 +156,12 @@ class TrainingPipeline:
 		logger.info('Received signal %d, stopping after current generation...', signum)
 		self._running = False
 
+	def _evaluation_is_due(self) -> bool:
+		"""Return whether this generation should run a promotion match."""
+		return self.evaluator is not None and self.generation % getattr(
+			self.config.evaluation, "interval_generations", 1
+		) == 0
+
 	def run(self, num_generations: Optional[int] = None) -> None:
 		"""Run training."""
 		if num_generations is not None and num_generations <= 0:
@@ -246,13 +252,24 @@ class TrainingPipeline:
 			logger.info("Buffer not ready (%d < %d), skipping training.",
 						self.replay_buffer.size, self.replay_buffer.min_buffer_size)
 			train_metrics = {}
-		if self.evaluator is not None:
+		evaluation_interval = getattr(self.config.evaluation, "interval_generations", 1)
+		should_evaluate = self._evaluation_is_due()
+		if should_evaluate:
 			self.monitor.update_phase("Evaluating Challenger vs Champion")
 			logger.info("Evaluating challenger against champion...")
 			match_result = self.evaluator.evaluate_against_champion(self.challenger_model, self.champion_model)
 			logger.info("Evaluation result: Win rate %.2f%% (W: %d, D: %d, L: %d)", match_result.win_rate * 100, match_result.wins, match_result.draws, match_result.losses)
 			promoted = self.evaluator.should_promote(match_result)
 			self.monitor.update_eval_result(win_rate=match_result.win_rate, wins=match_result.wins, draws=match_result.draws, losses=match_result.losses, promoted=promoted)
+		elif self.evaluator is not None:
+			match_result = None
+			promoted = False
+			self.monitor.update_phase("Evaluation Deferred")
+			logger.info(
+				"Deferring challenger evaluation until generation %d (interval: %d).",
+				self.generation + (evaluation_interval - self.generation % evaluation_interval),
+				evaluation_interval,
+			)
 		else:
 			match_result = None
 			promoted = True

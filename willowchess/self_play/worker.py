@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import random
+import time
 import torch
 import chess
 import logging
@@ -60,6 +61,23 @@ class SelfPlayWorker:
 		self.mcts_config = mcts_config
 		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 		self.random_pos_gen = RandomPositionGenerator(self.variant)
+		self.last_generation_profile: dict[str, float | int] = {}
+
+	def _record_mcts_profile(self) -> None:
+		"""Accumulate MCTS timing and batch-width telemetry for the active generation."""
+		stats = self.mcts.last_batch_stats
+		if not stats:
+			return
+		self.last_generation_profile["search_calls"] = int(self.last_generation_profile.get("search_calls", 0)) + 1
+		for key, value in stats.items():
+			if not isinstance(value, (int, float)):
+				continue
+			if key.endswith("_seconds"):
+				self.last_generation_profile[key] = float(self.last_generation_profile.get(key, 0.0)) + float(value)
+			elif key in {"active_searches", "average_leaves_per_forward"}:
+				self.last_generation_profile[key] = float(self.last_generation_profile.get(key, 0.0)) + float(value)
+			elif key.startswith("cuda_"):
+				self.last_generation_profile[key] = float(value)
 
 	def play_game(self, starting_position: Optional[chess.Board] = None) -> GameRecord:
 		"""Play a complete self-play game."""
@@ -133,7 +151,7 @@ class SelfPlayWorker:
 		configured_size = self.self_play_config.inference_batch_size
 		if configured_size > 0:
 			return configured_size
-		return 8 if self.device.type == "cuda" else 1
+		return 192 if self.device.type == "cuda" else 1
 
 	def _play_game_batch(self, starting_positions: list[Optional[chess.Board]]) -> list[GameRecord]:
 		"""Play independent games in lockstep so MCTS leaves can be batched."""
@@ -157,6 +175,7 @@ class SelfPlayWorker:
 		while active_indices:
 			active_boards = [games[index].board for index in active_indices]
 			visit_distributions = self.mcts.search_many(active_boards)
+			self._record_mcts_profile()
 			for index, visit_distribution in zip(active_indices, visit_distributions):
 				game = games[index]
 				board_tensor = self.board_encoder.encode(game.board)
@@ -217,6 +236,11 @@ class SelfPlayWorker:
 					   random_position_ratio: float = 0.05,
 					   progress_callback: Optional[Callable] = None) -> list[GameRecord]:
 		"""Generate multiple self-play games."""
+		generation_started = time.perf_counter()
+		self.last_generation_profile = {}
+		if self.device.type == "cuda":
+			torch.cuda.reset_peak_memory_stats(self.device)
+		batch_size = self._resolved_inference_batch_size()
 		log_event(
 			logger,
 			logging.INFO,
@@ -225,10 +249,10 @@ class SelfPlayWorker:
 			variant=self.variant.name,
 			games_requested=num_games,
 			random_position_ratio=random_position_ratio,
+			inference_batch_size=batch_size,
 		)
 		games = []
 		callback_type = 0
-		batch_size = self._resolved_inference_batch_size()
 		for first_game in range(0, num_games, batch_size):
 			batch_count = min(batch_size, num_games - first_game)
 			starting_positions = []
@@ -266,12 +290,23 @@ class SelfPlayWorker:
 						except TypeError:
 							progress_callback(game_number, num_games)
 							callback_type = 2
+		duration_seconds = time.perf_counter() - generation_started
+		total_samples = sum(len(record.samples) for record in games)
+		search_calls = int(self.last_generation_profile.get("search_calls", 0))
+		if search_calls:
+			for key in ("active_searches", "average_leaves_per_forward"):
+				if key in self.last_generation_profile:
+					self.last_generation_profile[key] = round(float(self.last_generation_profile[key]) / search_calls, 3)
 		log_event(
 			logger,
 			logging.INFO,
 			"self_play.batch_completed",
 			"Completed self-play game batch.",
 			games_completed=len(games),
-			total_samples=sum(len(record.samples) for record in games),
+			total_samples=total_samples,
+			inference_batch_size=batch_size,
+			duration_seconds=round(duration_seconds, 6),
+			samples_per_second=round(total_samples / max(1e-6, duration_seconds), 3),
+			mcts_profile=self.last_generation_profile,
 		)
 		return games

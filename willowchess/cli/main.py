@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 def setup_logging(
 	log_directory: str | Path | None = None,
 	*,
-	log_level: str = 'DEBUG',
+	log_level: str = 'INFO',
 	console_log_level: str = 'INFO',
 	console_enabled: bool = True,
 ) -> LoggingSession:
@@ -204,6 +204,17 @@ def handle_info(args: argparse.Namespace) -> None:
 
 def handle_benchmark(args: argparse.Namespace) -> None:
 	"""Handle the 'benchmark' command."""
+	if getattr(args, "optimise", False):
+		print("Optimising CUDA self-play batching from config.yaml...")
+		try:
+			from willowchess.evaluation.training_benchmark import run_training_benchmark
+			status = run_training_benchmark(show_banner=False)
+			if status != 0:
+				sys.exit(status)
+			return
+		except ImportError as error:
+			print(f"Error: Training batch tuner is unavailable ({error}).")
+			sys.exit(1)
 	print(f"Running benchmarks using model {args.model} on device {args.device}...")
 	try:
 		from willowchess.evaluation.benchmark import run_benchmarks
@@ -295,7 +306,7 @@ def main() -> None:
 	parser.add_argument(
 		'--log-level',
 		type=str,
-		default='DEBUG',
+		default='INFO',
 		choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
 		metavar='LEVEL',
 		help=(
@@ -743,16 +754,27 @@ def main() -> None:
 	# -------------------------------------------------------------------------
 	bench_parser = subparsers.add_parser(
 		'benchmark',
-		help='Run performance benchmarks (NPS, MCTS speed)',
+		help='Run performance benchmarks or optimise self-play batching',
 		description=(
-			"Measure position evaluation throughput (evals/sec) and MCTS nodes-per-second\n"
-			"(NPS) search speed across target hardware compute devices."
+			"Measure position evaluation throughput and MCTS nodes-per-second search speed, or\n"
+			"optimise CUDA self-play batching for the configured Standard model."
 		),
 		formatter_class=argparse.RawTextHelpFormatter,
 		epilog=(
 			"Examples:\n"
+			"  willowchess benchmark --optimise\n"
 			"  willowchess benchmark\n"
 			"  willowchess benchmark --model models/best.pt --device cuda\n"
+		)
+	)
+	bench_parser.add_argument(
+		'--optimise',
+		action='store_true',
+		help=(
+			"Tune self_play.inference_batch_size using real CUDA self-play measurements.\n"
+			"  - What it does: Selects and saves the fastest concurrent-game count for config.yaml.\n"
+			"  - Accepted values: Flag only; --model and --device are ignored when set.\n"
+			"  - Default: False."
 		)
 	)
 	bench_parser.add_argument(

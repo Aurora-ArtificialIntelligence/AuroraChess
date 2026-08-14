@@ -75,6 +75,19 @@ def test_pipeline_restores_nested_trainer_state(tmp_path):
 	resumed = TrainingPipeline(config, checkpoint_dir=str(tmp_path), verbose=False)
 	assert resumed.trainer.global_step == 17
 
+def test_pipeline_defers_promotion_matches_until_the_configured_interval(tmp_path):
+	"""Sparse evaluation leaves the champion unchanged until a due generation."""
+	config = WillowChessConfig()
+	config.model.num_blocks = 1
+	config.model.num_channels = 8
+	config.evaluation.interval_generations = 10
+	config.replay_buffer_dir = str(tmp_path / "buffer")
+	pipeline = TrainingPipeline(config, checkpoint_dir=str(tmp_path), verbose=False)
+	pipeline.generation = 1
+	assert pipeline._evaluation_is_due() is False
+	pipeline.generation = 10
+	assert pipeline._evaluation_is_due() is True
+
 def test_mcts_simulations_not_truncated_by_depth():
 	model = create_model(ModelConfig(num_blocks=2, num_channels=16))
 	mcts_config = MCTSConfig(depth=2, num_simulations=50)

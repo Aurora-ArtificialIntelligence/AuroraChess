@@ -40,7 +40,7 @@ def test_willowchess_config_data_paths():
 	assert config.device == "cuda"
 
 def test_willowchess_config_threads_default():
-	"""Test that self-play worker count and mentor thread count default to all available CPU threads."""
+	"""Test that compatibility worker and mentor thread counts default to CPU threads."""
 	config = WillowChessConfig()
 	expected_threads = max(1, os.cpu_count() or 1)
 	assert config.self_play.num_workers == expected_threads
@@ -54,6 +54,9 @@ def test_root_config_yaml_load():
 	assert config.model.num_channels > 0
 	assert config.model.input_planes > 0
 	assert config.training.batch_size > 0
+	assert config.mcts.num_simulations == 64
+	assert config.training.games_per_generation == 48
+	assert config.evaluation.interval_generations == 10
 	assert Path(config.checkpoint_dir).expanduser() == get_data_dir() / "models"
 	assert Path(config.log_dir).expanduser() == get_data_dir() / "logs"
 

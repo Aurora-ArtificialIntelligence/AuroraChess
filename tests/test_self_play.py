@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import torch
 import tempfile
+from types import SimpleNamespace
 from willowchess.model import create_model
 from willowchess.self_play.replay_buffer import ReplayBuffer
 from willowchess.config import MCTSConfig, ModelConfig, SelfPlayConfig
@@ -45,6 +46,29 @@ def test_self_play_worker_batches_configured_games():
 	assert len(records) == 2
 	assert all(record.num_moves == 3 for record in records)
 	assert all(record.samples for record in records)
+
+def test_self_play_worker_handles_a_partial_final_batch():
+	"""A final incomplete concurrent batch still returns every requested game."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	worker = SelfPlayWorker(
+		model,
+		MCTSConfig(num_simulations=1, add_noise=False),
+		SelfPlayConfig(max_game_length=2, inference_batch_size=2),
+		BoardEncoder(),
+		MoveEncoder(),
+		torch.device("cpu"),
+	)
+	records = worker.generate_games(3, random_position_ratio=0.0)
+	assert len(records) == 3
+	assert all(record.num_moves == 2 for record in records)
+	assert all(record.samples for record in records)
+
+def test_self_play_worker_uses_the_tuned_cuda_batch_default():
+	"""CUDA self-play defaults to the measured RTX 3050 batch width."""
+	worker = object.__new__(SelfPlayWorker)
+	worker.device = torch.device("cuda")
+	worker.self_play_config = SimpleNamespace(inference_batch_size=0)
+	assert worker._resolved_inference_batch_size() == 192
 
 def test_replay_buffer_add_sample_save_load():
 	with tempfile.TemporaryDirectory() as tmp_dir:

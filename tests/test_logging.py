@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from willowchess.logging import configure_logging, log_context, log_event, traced_operation
+from willowchess.logging import TRACE, configure_logging, log_context, log_event, traced_operation
 
 
 @pytest.fixture
@@ -99,3 +99,27 @@ def test_standard_library_loggers_are_written_to_the_session_file(configured_ses
 	assert "[WARNING] log.message" in log_text
 	assert "Logger: willowchess.existing_module" in log_text
 	assert "Message:\n  Existing logger warning." in log_text
+
+
+def test_trace_events_are_opt_in_below_the_default_debug_file_level(configured_session):
+	"""Leaf-level traces do not make normal diagnostic sessions unmanageably large."""
+	logger = logging.getLogger("willowchess.tests.logging")
+	log_event(logger, TRACE, "test.leaf_trace", "Recorded leaf-level trace event.")
+	assert "[TRACE] test.leaf_trace" not in _log_text(configured_session.log_path)
+
+
+def test_trace_file_level_records_leaf_events_when_explicitly_requested(tmp_path: Path):
+	"""Explicit TRACE diagnostics retain complete per-leaf records for investigations."""
+	root_logger = logging.getLogger()
+	original_handlers = root_logger.handlers[:]
+	original_level = root_logger.level
+	session = configure_logging(tmp_path, file_level="TRACE", console_enabled=False)
+	try:
+		log_event(logging.getLogger("willowchess.tests.logging"), TRACE, "test.leaf_trace", "Recorded leaf-level trace event.")
+		assert "[TRACE] test.leaf_trace" in _log_text(session.log_path)
+	finally:
+		for handler in root_logger.handlers[:]:
+			if handler not in original_handlers:
+				root_logger.removeHandler(handler)
+				handler.close()
+		root_logger.setLevel(original_level)

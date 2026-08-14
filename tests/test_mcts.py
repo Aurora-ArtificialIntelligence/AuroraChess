@@ -3,11 +3,14 @@
 from __future__ import annotations
 import chess
 import torch
+import pytest
+import torch.nn.functional as F
 from willowchess.model import create_model
 from willowchess.mcts.node import MCTSNode
 from willowchess.mcts.search import MCTS
 from willowchess.config import MCTSConfig, ModelConfig
 from willowchess.environment.board import BoardEncoder, MoveEncoder
+from willowchess.variants import built_in_variants
 
 # -------------------------------------------------------------------------
 # MCTS Search Test Suite
@@ -107,3 +110,93 @@ def test_mcts_search_many_preserves_order_and_legal_policies():
 		assert all(move in board.legal_moves for move in visit_distribution)
 		assert abs(sum(visit_distribution.values()) - 1.0) < 1e-4
 		assert root.visit_count == 3
+
+def test_mcts_search_many_matches_independent_searches_and_preserves_boards():
+	"""Batched searches evaluate their selected leaves without altering caller boards."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	config = MCTSConfig(num_simulations=4, add_noise=False)
+	first_board = chess.Board()
+	second_board = chess.Board()
+	second_board.push_uci("e2e4")
+	original_fens = [first_board.fen(), second_board.fen()]
+	serial = MCTS(model, config, BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	expected = [serial.search(board, add_noise=False) for board in [first_board, second_board]]
+	batched = MCTS(model, config, BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	evaluated_fens = []
+	original_evaluate_batch = batched._evaluate_batch
+	def record_leaf_evaluations(boards):
+		evaluated_fens.extend(board.fen() for board in boards)
+		return original_evaluate_batch(boards)
+	batched._evaluate_batch = record_leaf_evaluations
+	actual = batched.search_many([first_board, second_board], add_noise=False)
+	assert [first_board.fen(), second_board.fen()] == original_fens
+	assert any(fen not in original_fens for fen in evaluated_fens)
+	for expected_distribution, actual_distribution in zip(expected, actual):
+		assert actual_distribution.keys() == expected_distribution.keys()
+		for move, probability in expected_distribution.items():
+			assert actual_distribution[move] == pytest.approx(probability)
+
+def test_mcts_search_many_keeps_terminal_results_aligned_with_active_boards():
+	"""Terminal boards remain empty while active boards retain their result slot."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	mcts = MCTS(model, MCTSConfig(num_simulations=2, add_noise=False), BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	terminal_board = chess.Board("7k/7Q/7K/8/8/8/8/8 b - - 0 1")
+	active_board = chess.Board()
+	visit_distributions = mcts.search_many([terminal_board, active_board], add_noise=False)
+	assert visit_distributions[0] == {}
+	assert visit_distributions[1]
+
+def test_mcts_leaf_evaluations_contain_only_legal_moves_and_normalised_priors():
+	"""Sparse leaf outputs retain every legal action without a dense policy transfer."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	board = chess.Board()
+	mcts = MCTS(model, MCTSConfig(num_simulations=1, add_noise=False), BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	evaluation = mcts._evaluate_batch([board])[0]
+	assert evaluation.legal_moves == list(board.legal_moves)
+	assert len(evaluation.priors) == len(evaluation.legal_moves)
+	assert all(move in board.legal_moves for move in evaluation.legal_moves)
+	assert sum(evaluation.priors) == pytest.approx(1.0)
+
+def test_mcts_padding_mask_is_safe_for_float16_logits():
+	"""Padding masks remain representable when CUDA autocast emits float16 logits."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	mcts = MCTS(model, MCTSConfig(num_simulations=1, add_noise=False), BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	legal_logits = torch.tensor([[1.0, -2.0]], dtype=torch.float16)
+	valid_moves = torch.tensor([[True, False]])
+	masked_logits = legal_logits.masked_fill(~valid_moves, mcts.neg_inf)
+	assert torch.isneginf(masked_logits[0, 1])
+	probabilities = F.softmax(masked_logits, dim=1)
+	assert probabilities[0, 0].item() == pytest.approx(1.0)
+	assert probabilities[0, 1].item() == pytest.approx(0.0)
+
+def test_mcts_batch_stats_include_phase_timings():
+	"""Batched production telemetry separates CPU, transfer and network phases."""
+	model = create_model(ModelConfig(num_blocks=1, num_channels=8))
+	mcts = MCTS(model, MCTSConfig(num_simulations=2, add_noise=False), BoardEncoder(), MoveEncoder(), torch.device("cpu"))
+	mcts.search_many([chess.Board(), chess.Board()], add_noise=False)
+	for key in (
+		"selection_seconds", "board_encoding_seconds", "legal_move_preparation_seconds",
+		"host_to_device_seconds", "cuda_forward_seconds", "device_to_host_seconds",
+		"expansion_seconds", "backpropagation_seconds",
+	):
+		assert key in mcts.last_batch_stats
+		assert mcts.last_batch_stats[key] >= 0.0
+
+@pytest.mark.parametrize("variant", built_in_variants(), ids=lambda variant: variant.name)
+def test_sparse_leaf_evaluation_supports_every_registered_policy_shape(variant):
+	"""Every built-in variant receives only legal priors at its active policy size."""
+	model = create_model(ModelConfig(
+		num_blocks=1,
+		num_channels=8,
+		input_planes=variant.input_planes,
+		policy_output_size=variant.policy_size,
+	))
+	board = variant.create_board()
+	mcts = MCTS(
+		model, MCTSConfig(num_simulations=1, add_noise=False),
+		BoardEncoder(variant), MoveEncoder(variant), torch.device("cpu"),
+	)
+	evaluation = mcts._evaluate_batch([board])[0]
+	assert set(evaluation.legal_moves) == set(board.legal_moves)
+	assert len(evaluation.priors) == len(evaluation.legal_moves)
+	assert sum(evaluation.priors) == pytest.approx(1.0)

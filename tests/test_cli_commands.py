@@ -43,12 +43,24 @@ def test_cli_handle_evaluate(capsys):
 
 def test_cli_handle_benchmark(capsys):
 	"""Test 'willowchess benchmark' CLI command."""
-	args = argparse.Namespace(model="mock", device="cpu")
+	args = argparse.Namespace(model="mock", device="cpu", optimise=False)
 	with patch("willowchess.evaluation.benchmark.run_benchmarks", return_value={}) as mock_bench:
 		handle_benchmark(args)
 		mock_bench.assert_called_once_with(model_path="mock", device="cpu")
 	captured = capsys.readouterr()
 	assert "Running benchmarks using model mock" in captured.out
+
+def test_cli_handle_benchmark_optimise_runs_training_tuner(capsys):
+	"""The optimisation flag routes through the adaptive batch tuner."""
+	args = argparse.Namespace(model="mock", device="cpu", optimise=True)
+	with patch(
+		"willowchess.evaluation.training_benchmark.run_training_benchmark",
+		return_value=0,
+	) as mock_tuner:
+		handle_benchmark(args)
+		mock_tuner.assert_called_once_with(show_banner=False)
+	captured = capsys.readouterr()
+	assert "Optimising CUDA self-play batching" in captured.out
 
 def test_cli_play_defaults_to_cuda_device_selection(monkeypatch, tmp_path):
 	"""The play command initialises its data tree and defaults to CUDA."""

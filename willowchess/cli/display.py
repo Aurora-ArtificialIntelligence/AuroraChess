@@ -23,7 +23,9 @@ class BoardDisplay:
 	LIGHT_SQUARE = '\033[48;5;180m'
 	DARK_SQUARE = '\033[48;5;95m'
 	WHITE_PIECE = '\033[97m'
-	BLACK_PIECE = '\033[30m'
+	# Light grey preserves Black's distinct Unicode glyphs while remaining legible
+	# against the dark-square background in terminals.
+	BLACK_PIECE = '\033[38;5;250m'
 	BOLD = '\033[1m'
 	RESET = '\033[0m'
 	HIGHLIGHT = '\033[48;5;220m'

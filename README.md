@@ -71,7 +71,7 @@ willowchess/
 
 1. **Clone the repository and set up a virtual environment**:
    ```bash
-   git clone https://github.com/Willow/WillowChess.git
+   git clone https://github.com/WillowEntertainment/WillowChess.git
    cd WillowChess
    python3 -m venv venv
    source venv/bin/activate
@@ -182,17 +182,17 @@ Evaluate two model checkpoints head-to-head in a competitive tournament match:
 willowchess evaluate models/gen_10.pt models/gen_20.pt --games 40 --depth 15
 ```
 
-### 6. Benchmarking & Diagnostics
+### 6. Optimise Your Hardware First
 
-Inspect model metadata or execute search performance benchmarks:
+Before training, playing, or analysing, run:
 
 ```bash
-# View engine metadata and checkpoint information
-willowchess info --model ~/WillowChess/models/standard/best.pt
-
-# Run search throughput and evaluation benchmarks
-willowchess benchmark --model ~/WillowChess/models/standard/best.pt --device cuda
+willowchess benchmark --optimise
 ```
+
+This initialises WillowChess's runtime folders, runs the same Standard self-play profiling workload as `willowchess benchmark`, selects the fastest concurrent game-tree batch size from the tested widths through 256, and updates only `self_play.inference_batch_size` in `config.yaml`. Allow several minutes for a complete sweep.
+
+The result is specific to the GPU, model architecture, power mode, and cooling conditions. Re-run the command after materially changing any of those. The command waits for a keypress before closing in an interactive terminal and exits immediately in non-interactive environments.
 
 ---
 
@@ -211,7 +211,7 @@ Key configuration sections in `config.yaml` include:
 
 ## Error Handling & Diagnostics
 
-All runtime exceptions derive from `WillowChessError` in `willowchess/errors.py`. Errors carry structured diagnostic codes following the pattern `ERR-<CATEGORY>-<NUM>` as documented in [`ERROR_CODES.md`](file:///home/willow/Coding/WillowChess/ERROR_CODES.md):
+All runtime exceptions derive from `WillowChessError` in `willowchess/errors.py`. Errors carry structured diagnostic codes following the pattern `ERR-<CATEGORY>-<NUM>` as documented in `ERROR_CODES.md`:
 
 | Category Code | Subsystem | Domain Description |
 | :--- | :--- | :--- |
@@ -236,11 +236,11 @@ Every CLI and UCI session writes one verbose, LLM-oriented plain-text log file. 
 
 The opening block records the session metadata, including the command, working directory, process, Python version, and configured log levels. Each subsequent event is a self-contained, consistently labelled text block with UTC timestamp, ordered event ID, parent event ID, session ID, operation ID, severity, source file/line/function, process and thread identity, event name, human-readable message, and fully expanded structured data. Exceptions additionally contain their type, message, traceback, and WillowChess error-card fields where present. This makes one log directly usable as context for an LLM while remaining practical to inspect in a terminal.
 
-Existing calls to Python's standard `logging` library are persisted automatically. Core paths also produce detailed named events for MCTS position evaluations and searches, self-play games and moves, training steps, and inference requests. Values with keys such as `token`, `password`, `secret`, or `api_key` are redacted before they reach disk.
+Existing calls to Python's standard `logging` library are persisted automatically. The default `DEBUG` file log records detailed named events for MCTS searches, self-play games and moves, training steps, and inference requests. Per-leaf MCTS position evaluations use the more verbose `TRACE` level, preventing normal training sessions from producing an impractical volume of repeated records. Values with keys such as `token`, `password`, `secret`, or `api_key` are redacted before they reach disk.
 
 ```bash
-# Persist full DEBUG diagnostics to a chosen location
-willowchess --log-dir /var/tmp/willowchess-logs --log-level DEBUG train --generations 1
+# Persist full per-leaf MCTS diagnostics to a chosen location
+willowchess --log-dir /var/tmp/willowchess-logs --log-level TRACE train --generations 1
 
 # Keep a quiet terminal while retaining the full persistent log
 willowchess --console-log-level WARNING analyse "<fen>"

@@ -80,7 +80,7 @@ To maintain fast CLI startup times and clean execution:
 All custom exceptions derive from `WillowChessError` in `willowchess/errors.py`.
 
 ### Diagnostic Codes
-Every raised exception or diagnostic message MUST include a unique error code following the pattern `ERR-<CATEGORY>-<NUM>` (documented in [`ERROR_CODES.md`](file:///home/willow/Coding/WillowChess/ERROR_CODES.md)):
+Every raised exception or diagnostic message MUST include a unique error code following the pattern `ERR-<CATEGORY>-<NUM>` (documented in `ERROR_CODES.md`):
 
 ```python
 from willowchess.errors import ModelError

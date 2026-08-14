@@ -8,14 +8,23 @@ import torch
 import logging
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Any, Dict, List, Tuple, Optional, cast
+from dataclasses import dataclass
+from typing import Any, Dict, List, Tuple, Optional
 from willowchess.config import MCTSConfig
 from willowchess.score import MATE_CENTIPAWNS, centipawns_to_value
 from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.logging import log_event
+from willowchess.logging import TRACE, log_event
 from .node import MCTSNode
 
 logger = logging.getLogger(__name__)
+
+@dataclass
+class PositionEvaluation:
+	"""Neural-network output restricted to a position's legal moves."""
+	legal_moves: list[chess.Move]
+	priors: list[float]
+	value: float
+	centipawns: float
 
 # -------------------------------------------------------------------------
 # MCTS Search Engine
@@ -35,16 +44,62 @@ class MCTS:
 		self.device = device
 		self.network.eval()
 		self.network.to(self.device)
-		self.neg_inf = torch.tensor(-1e9, device=self.device)
+		# Use an IEEE negative infinity sentinel so autocast float16 logits can
+		# represent it while softmax still assigns zero probability to padding.
+		self.neg_inf = float("-inf")
 		self._board_buffer = None
+		self._legal_index_buffer = None
+		self._legal_valid_buffer = None
+		self._profile: Dict[str, float] = {}
+		self.last_batch_stats: Dict[str, float | int] = {}
 
 	@torch.inference_mode()
-	def _evaluate(self, board: chess.Board) -> Tuple[torch.Tensor, float, float]:
+	def _evaluate(self, board: chess.Board) -> PositionEvaluation:
 		"""Evaluate a board position using the neural network."""
-		return cast(Tuple[torch.Tensor, float, float], self._evaluate_batch([board])[0])
+		return self._evaluate_batch([board])[0]
+
+	def _reset_profile(self) -> None:
+		"""Start a fresh set of MCTS phase timings."""
+		self._profile = {
+			"selection_seconds": 0.0,
+			"board_encoding_seconds": 0.0,
+			"legal_move_preparation_seconds": 0.0,
+			"host_to_device_seconds": 0.0,
+			"cuda_forward_seconds": 0.0,
+			"device_to_host_seconds": 0.0,
+			"expansion_seconds": 0.0,
+			"backpropagation_seconds": 0.0,
+		}
+
+	def _profile_phase(self, phase: str, started: float) -> None:
+		"""Accumulate a CPU wall-clock duration for one MCTS phase."""
+		self._profile[phase] = self._profile.get(phase, 0.0) + (time.perf_counter() - started)
+
+	def _ensure_host_buffers(self, batch_size: int, max_legal_moves: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+		"""Return reusable host buffers large enough for one leaf-evaluation batch."""
+		board_shape = (batch_size, self.board_encoder.input_planes, 8, 8)
+		legal_shape = (batch_size, max(1, max_legal_moves))
+		pin_memory = self.device.type == "cuda"
+		if self._board_buffer is None or any(
+			current < required for current, required in zip(self._board_buffer.shape, board_shape)
+		):
+			self._board_buffer = torch.empty(board_shape, dtype=torch.float32, pin_memory=pin_memory)
+		if self._legal_index_buffer is None or any(
+			current < required for current, required in zip(self._legal_index_buffer.shape, legal_shape)
+		):
+			self._legal_index_buffer = torch.empty(legal_shape, dtype=torch.long, pin_memory=pin_memory)
+		if self._legal_valid_buffer is None or any(
+			current < required for current, required in zip(self._legal_valid_buffer.shape, legal_shape)
+		):
+			self._legal_valid_buffer = torch.empty(legal_shape, dtype=torch.bool, pin_memory=pin_memory)
+		return (
+			self._board_buffer[:batch_size],
+			self._legal_index_buffer[:batch_size, :max(1, max_legal_moves)],
+			self._legal_valid_buffer[:batch_size, :max(1, max_legal_moves)],
+		)
 
 	@torch.inference_mode()
-	def _evaluate_batch(self, boards: List[chess.Board]) -> List[Tuple[torch.Tensor, float, float]]:
+	def _evaluate_batch(self, boards: List[chess.Board]) -> List[PositionEvaluation]:
 		"""Evaluate positions in one network forward pass, preserving input order."""
 		if not boards:
 			return []
@@ -58,46 +113,72 @@ class MCTS:
 				context={"board_fen": boards[0].fen()},
 				resolution="Assign a valid ChessNetwork instance to MCTS.network prior to running search.",
 			)
-		board_tensors = [self.board_encoder.encode(board) for board in boards]
-		board_batch = torch.stack(board_tensors).to(self.device, non_blocking=self.device.type == "cuda")
+		legal_preparation_started = time.perf_counter()
+		legal_moves = [list(board.legal_moves) for board in boards]
+		legal_indices = [
+			[self.move_encoder.encode(move, board) for move in moves]
+			for board, moves in zip(boards, legal_moves)
+		]
+		self._profile_phase("legal_move_preparation_seconds", legal_preparation_started)
+		encoding_started = time.perf_counter()
+		max_legal_moves = max(len(indices) for indices in legal_indices)
+		host_boards, host_indices, host_valid = self._ensure_host_buffers(len(boards), max_legal_moves)
+		host_indices.zero_()
+		host_valid.zero_()
+		for index, (board, indices) in enumerate(zip(boards, legal_indices)):
+			self.board_encoder.encode(board, out=host_boards[index])
+			if indices:
+				host_indices[index, :len(indices)] = torch.as_tensor(indices, dtype=torch.long)
+				host_valid[index, :len(indices)] = True
+		self._profile_phase("board_encoding_seconds", encoding_started)
+		transfer_started = time.perf_counter()
+		board_batch = host_boards.to(self.device, non_blocking=self.device.type == "cuda")
+		index_batch = host_indices.to(self.device, non_blocking=self.device.type == "cuda")
+		valid_batch = host_valid.to(self.device, non_blocking=self.device.type == "cuda")
+		self._profile_phase("host_to_device_seconds", transfer_started)
+		forward_started = time.perf_counter()
 		if self.device.type == 'cuda':
 			with torch.amp.autocast(device_type='cuda'):
 				logits, value_tensor = self.network(board_batch)
 		else:
 			logits, value_tensor = self.network(board_batch)
-		mask = torch.stack([
-			self.move_encoder.get_legal_move_mask(board) for board in boards
-		]).to(self.device, non_blocking=self.device.type == "cuda")
-		logits = torch.where(mask > 0, logits, self.neg_inf)
-		policies = F.softmax(logits, dim=1).to("cpu")
+		legal_logits = logits.gather(1, index_batch)
+		legal_logits = legal_logits.masked_fill(~valid_batch, self.neg_inf)
+		legal_policies = F.softmax(legal_logits, dim=1)
+		self._profile_phase("cuda_forward_seconds", forward_started)
+		device_to_host_started = time.perf_counter()
+		prior_batches = legal_policies.to("cpu", dtype=torch.float32)
 		centipawns_values = value_tensor.reshape(-1).to("cpu", dtype=torch.float32).tolist()
+		self._profile_phase("device_to_host_seconds", device_to_host_started)
 		results = []
-		for board, policy, centipawns in zip(boards, policies, centipawns_values):
+		for board, moves, priors, centipawns in zip(boards, legal_moves, prior_batches, centipawns_values):
 			centipawns_float = float(centipawns)
 			value = centipawns_to_value(centipawns_float)
-			results.append((policy, value, centipawns_float))
-			if logger.isEnabledFor(logging.DEBUG):
+			results.append(PositionEvaluation(
+				legal_moves=moves,
+				priors=priors[:len(moves)].tolist(),
+				value=value,
+				centipawns=centipawns_float,
+			))
+			if logger.isEnabledFor(TRACE):
 				log_event(
 					logger,
-					logging.DEBUG,
+					TRACE,
 					"mcts.position_evaluated",
 					"Neural network evaluated MCTS position.",
 					fen=board.fen(),
-					legal_move_count=int(self.move_encoder.get_legal_move_mask(board).sum().item()),
+					legal_move_count=len(moves),
 					centipawns=centipawns_float,
 					value=value,
 					duration_seconds=round(time.perf_counter() - start_time, 6),
 				)
 		return results
 
-	def _expand(self, node: MCTSNode, board: chess.Board, policy: torch.Tensor) -> None:
+	def _expand(self, node: MCTSNode, legal_moves: list[chess.Move], priors: list[float]) -> None:
 		"""Expand a node in the MCTS tree."""
-		legal_moves = list(board.legal_moves)
 		if not legal_moves:
 			return
-		indices = [self.move_encoder.encode(move, board) for move in legal_moves]
-		probs = policy[indices].tolist()
-		for move, prob in zip(legal_moves, probs):
+		for move, prob in zip(legal_moves, priors):
 			node.children[move] = MCTSNode(prior=prob, move=move, parent=node, depth=node.depth + 1)
 
 	def _add_dirichlet_noise(self, node: MCTSNode) -> None:
@@ -165,9 +246,13 @@ class MCTS:
 			)
 		max_sim_cap = max_sims if max_sims is not None else 2000
 		should_add_noise = add_noise if add_noise is not None else getattr(self.config, 'add_noise', True)
+		search_started = time.perf_counter()
+		self._reset_profile()
 		results: List[Dict[chess.Move, float]] = [{} for _ in boards]
 		states: List[Dict[str, Any]] = []
 		non_terminal_indices = []
+		leaf_evaluations = 0
+		forward_passes = 0
 		for index, board in enumerate(boards):
 			root = MCTSNode()
 			if board.is_game_over(claim_draw=True):
@@ -185,14 +270,19 @@ class MCTS:
 			self.last_root_nodes = []
 			return results
 		initial_evaluations = self._evaluate_batch([boards[index] for index in non_terminal_indices])
-		for state, (policy, value, centipawns) in zip(states, initial_evaluations):
-			self._expand(state["root"], boards[state["index"]], policy)
-			state["root_value"] = value
-			state["root_centipawns"] = centipawns
+		leaf_evaluations += len(initial_evaluations)
+		forward_passes += 1
+		for state, evaluation in zip(states, initial_evaluations):
+			expansion_started = time.perf_counter()
+			self._expand(state["root"], evaluation.legal_moves, evaluation.priors)
+			self._profile_phase("expansion_seconds", expansion_started)
+			state["root_value"] = evaluation.value
+			state["root_centipawns"] = evaluation.centipawns
 			if should_add_noise:
 				self._add_dirichlet_noise(state["root"])
 		while any(state["simulations"] < max_sim_cap for state in states):
 			pending = []
+			selection_started = time.perf_counter()
 			for state in states:
 				if state["simulations"] >= max_sim_cap:
 					continue
@@ -221,21 +311,54 @@ class MCTS:
 					for _ in range(moves_pushed):
 						scratch_board.pop()
 				else:
-					pending.append((state, node, search_path, moves_pushed))
-			if pending:
-				evaluations = self._evaluate_batch([item[0]["board"] for item in pending])
-				for (state, node, search_path, moves_pushed), (policy, value, _) in zip(pending, evaluations):
-					if not node.is_expanded() and node.depth < target_depth:
-						self._expand(node, state["board"], policy)
-					self._backpropagate(search_path, value)
+					pending.append((state, node, search_path, scratch_board.copy()))
 					for _ in range(moves_pushed):
-						state["board"].pop()
+						scratch_board.pop()
+			self._profile_phase("selection_seconds", selection_started)
+			if pending:
+				evaluations = self._evaluate_batch([item[3] for item in pending])
+				leaf_evaluations += len(evaluations)
+				forward_passes += 1
+				for (state, node, search_path, _), evaluation in zip(pending, evaluations):
+					if not node.is_expanded() and node.depth < target_depth:
+						expansion_started = time.perf_counter()
+						self._expand(node, evaluation.legal_moves, evaluation.priors)
+						self._profile_phase("expansion_seconds", expansion_started)
+					backpropagation_started = time.perf_counter()
+					self._backpropagate(search_path, evaluation.value)
+					self._profile_phase("backpropagation_seconds", backpropagation_started)
 		for state in states:
 			results[state["index"]] = self._get_visit_distribution(state["root"])
 		self.last_root_nodes = [state["root"] for state in states]
 		self.last_root_node = self.last_root_nodes[-1]
 		self.last_root_value = states[-1]["root_value"]
 		self.last_root_centipawns = states[-1]["root_centipawns"]
+		duration_seconds = time.perf_counter() - search_started
+		total_simulations = sum(state["simulations"] for state in states)
+		self.last_batch_stats = {
+			"active_searches": len(states),
+			"simulations": total_simulations,
+			"leaf_evaluations": leaf_evaluations,
+			"forward_passes": forward_passes,
+			"average_leaves_per_forward": leaf_evaluations / max(1, forward_passes),
+			"nodes_per_second": total_simulations / max(1e-6, duration_seconds),
+			"duration_seconds": duration_seconds,
+			**{key: round(value, 6) for key, value in self._profile.items()},
+		}
+		if self.device.type == "cuda":
+			self.last_batch_stats["cuda_memory_allocated_mb"] = round(
+				torch.cuda.memory_allocated(self.device) / (1024 * 1024), 3
+			)
+			self.last_batch_stats["cuda_peak_memory_mb"] = round(
+				torch.cuda.max_memory_allocated(self.device) / (1024 * 1024), 3
+			)
+		log_event(
+			logger,
+			logging.DEBUG,
+			"mcts.batch_search_completed",
+			"Completed batched MCTS search.",
+			**self.last_batch_stats,
+		)
 		return results
 
 	def search(self, board: chess.Board, depth: Optional[int] = None,
@@ -246,6 +369,7 @@ class MCTS:
 			   should_stop: Optional[Any] = None) -> Dict[chess.Move, float]:
 		"""Run MCTS from the given position."""
 		search_started = time.perf_counter()
+		self._reset_profile()
 		root = MCTSNode()
 		self.last_root_node = root
 		if board.is_game_over(claim_draw=True):
@@ -261,10 +385,12 @@ class MCTS:
 				centipawns=self.last_root_centipawns,
 			)
 			return {}
-		policy, value, centipawns = self._evaluate(board)
-		self._expand(root, board, policy)
-		self.last_root_value = value
-		self.last_root_centipawns = centipawns
+		evaluation = self._evaluate(board)
+		expansion_started = time.perf_counter()
+		self._expand(root, evaluation.legal_moves, evaluation.priors)
+		self._profile_phase("expansion_seconds", expansion_started)
+		self.last_root_value = evaluation.value
+		self.last_root_centipawns = evaluation.centipawns
 		should_add_noise = add_noise if add_noise is not None else getattr(self.config, 'add_noise', True)
 		if should_add_noise:
 			self._add_dirichlet_noise(root)
@@ -308,7 +434,7 @@ class MCTS:
 			max_simulations=max_sims,
 			time_limit_seconds=time_limit,
 			add_noise=should_add_noise,
-			root_centipawns=centipawns,
+			root_centipawns=evaluation.centipawns,
 			root_legal_moves=len(root.children),
 		)
 		sim_i = 0
@@ -330,6 +456,7 @@ class MCTS:
 				stop_reason = "safety_simulation_cap"
 				break
 			sim_i += 1
+			selection_started = time.perf_counter()
 			node = root
 			search_path = [node]
 			moves_pushed = 0
@@ -341,6 +468,7 @@ class MCTS:
 				moves_pushed += 1
 				search_path.append(node)
 			current_max_depth = max(current_max_depth, node.depth)
+			self._profile_phase("selection_seconds", selection_started)
 			if node.is_terminal:
 				value = node.terminal_value
 			else:
@@ -349,10 +477,15 @@ class MCTS:
 					node.is_terminal = True
 					node.terminal_value = value
 				else:
-					policy, value, _ = self._evaluate(scratch_board)
+					evaluation = self._evaluate(scratch_board)
+					value = evaluation.value
 					if not node.is_expanded() and node.depth < target_depth:
-						self._expand(node, scratch_board, policy)
+						expansion_started = time.perf_counter()
+						self._expand(node, evaluation.legal_moves, evaluation.priors)
+						self._profile_phase("expansion_seconds", expansion_started)
+			backpropagation_started = time.perf_counter()
 			self._backpropagate(search_path, value)
+			self._profile_phase("backpropagation_seconds", backpropagation_started)
 			for _ in range(moves_pushed):
 				scratch_board.pop()
 			if callback and (sim_i % 25 == 0 or sim_i >= max_sim_cap):
@@ -370,6 +503,7 @@ class MCTS:
 			simulations=sim_i,
 			max_depth=current_max_depth,
 			root_visits=root.visit_count,
+			profile={key: round(value, 6) for key, value in self._profile.items()},
 			stop_reason=stop_reason,
 			duration_seconds=round(time.perf_counter() - search_started, 6),
 			top_moves=[{"move": move.uci(), "visit_probability": probability} for move, probability in top_moves],

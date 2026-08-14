@@ -192,7 +192,7 @@ class SelfPlayConfig:
 	random_position_max_moves: int = 24
 	num_workers: int = field(default_factory=lambda: max(1, os.cpu_count() or 1))
 	inference_batch_size: int = 0
-	"""Leaf-evaluation batch size; 0 selects 8 on CUDA and 1 elsewhere."""
+	"""Concurrent game-tree batch size; 0 selects 192 on CUDA and 1 elsewhere."""
 
 	def __post_init__(self) -> None:
 		"""Validate self-play configuration values."""
@@ -301,10 +301,34 @@ class EvaluationConfig:
 	promotion_threshold: float = 0.55
 	depth_per_move: int = 64
 	simulations_per_move: int = 400
+	inference_batch_size: int = 0
+	"""Concurrent evaluation-game batch size; 0 selects 192 on CUDA and 1 elsewhere."""
+	interval_generations: int = 1
+	"""Number of training generations between challenger promotion matches."""
 	stockfish_path: Optional[str] = None
 	stockfish_elo: int = 1500
 	stockfish_time_limit: float = 0.5
 	stockfish_num_games: int = 40
+
+	def __post_init__(self) -> None:
+		"""Validate evaluation batching limits."""
+		from willowchess.errors import ConfigError
+		if self.inference_batch_size < 0:
+			raise ConfigError(
+				message="Invalid evaluation inference batch size.",
+				code="ERR-CFG-003",
+				details=f"'inference_batch_size' must be 0 or positive, got {self.inference_batch_size}.",
+				context={"inference_batch_size": self.inference_batch_size},
+				resolution="Use 0 for automatic batching or a positive batch size.",
+			)
+		if self.interval_generations <= 0:
+			raise ConfigError(
+				message="Invalid evaluation generation interval.",
+				code="ERR-CFG-003",
+				details=f"'interval_generations' must be positive, got {self.interval_generations}.",
+				context={"interval_generations": self.interval_generations},
+				resolution="Set 'interval_generations' to at least 1.",
+			)
 
 # -------------------------------------------------------------------------
 # Mentor Configuration

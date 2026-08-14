@@ -19,8 +19,9 @@ from time import perf_counter
 from typing import Any, Generator, Mapping, Optional
 
 _SCHEMA_VERSION = "willowchess.log.v2.text"
-_DEFAULT_FILE_LEVEL = "DEBUG"
+_DEFAULT_FILE_LEVEL = "INFO"
 _DEFAULT_CONSOLE_LEVEL = "INFO"
+TRACE = 5
 _MAX_VALUE_LENGTH = 4_096
 _SENSITIVE_KEY_PATTERN = re.compile(r"(?:api[._-]?key|authori[sz]ation|credential|pass(?:word)?|secret|token)", re.IGNORECASE)
 _STANDARD_RECORD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__)
@@ -32,6 +33,8 @@ _parent_event_id: ContextVar[Optional[str]] = ContextVar("willowchess_log_parent
 _context_data: ContextVar[dict[str, Any]] = ContextVar("willowchess_log_context_data", default={})
 _event_counter = 0
 _event_counter_lock = threading.Lock()
+
+logging.addLevelName(TRACE, "TRACE")
 
 
 @dataclass(frozen=True)
@@ -244,7 +247,7 @@ def configure_logging(
 		for handler in root_logger.handlers[:]:
 			root_logger.removeHandler(handler)
 			handler.close()
-	root_logger.setLevel(logging.DEBUG)
+	root_logger.setLevel(TRACE)
 	file_handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
 	file_handler.setLevel(resolved_file_level)
 	file_handler.setFormatter(WillowSessionFormatter())
