@@ -1,15 +1,15 @@
-"""Unit tests for WillowChess inference engine and UCI protocol."""
+"""Unit tests for AuroraChess inference engine and UCI protocol."""
 
 from __future__ import annotations
 import os
 import chess
 import torch
 import pytest
-from willowchess.model import create_model
-from willowchess.config import ModelConfig
-from willowchess.inference.uci import UCIEngine
-from willowchess.inference.engine import InferenceEngine, PositionEvaluation
-from willowchess.errors import InferenceError
+from aurorachess.model import create_model
+from aurorachess.config import ModelConfig
+from aurorachess.inference.uci import UCIEngine
+from aurorachess.inference.engine import InferenceEngine, PositionEvaluation
+from aurorachess.errors import InferenceError
 
 # -------------------------------------------------------------------------
 # Inference Engine Test Suite

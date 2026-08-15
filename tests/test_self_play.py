@@ -1,15 +1,15 @@
-"""Unit tests for WillowChess self-play and replay buffer."""
+"""Unit tests for AuroraChess self-play and replay buffer."""
 
 from __future__ import annotations
 import os
 import torch
 import tempfile
 from types import SimpleNamespace
-from willowchess.model import create_model
-from willowchess.self_play.replay_buffer import ReplayBuffer
-from willowchess.config import MCTSConfig, ModelConfig, SelfPlayConfig
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.self_play.worker import GameRecord, SelfPlayWorker, TrainingSample
+from aurorachess.model import create_model
+from aurorachess.self_play.replay_buffer import ReplayBuffer
+from aurorachess.config import MCTSConfig, ModelConfig, SelfPlayConfig
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.self_play.worker import GameRecord, SelfPlayWorker, TrainingSample
 
 # -------------------------------------------------------------------------
 # Self-Play Test Suite

@@ -3,7 +3,7 @@
 from __future__ import annotations
 import torch
 import pytest
-from willowchess.score import (
+from aurorachess.score import (
 	MATE_CENTIPAWNS,
 	centipawns_to_value,
 	centipawns_to_value_tensor,

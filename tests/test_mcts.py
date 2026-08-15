@@ -1,16 +1,16 @@
-"""Unit tests for WillowChess MCTS search module."""
+"""Unit tests for AuroraChess MCTS search module."""
 
 from __future__ import annotations
 import chess
 import torch
 import pytest
 import torch.nn.functional as F
-from willowchess.model import create_model
-from willowchess.mcts.node import MCTSNode
-from willowchess.mcts.search import MCTS
-from willowchess.config import MCTSConfig, ModelConfig
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.variants import built_in_variants
+from aurorachess.model import create_model
+from aurorachess.mcts.node import MCTSNode
+from aurorachess.mcts.search import MCTS
+from aurorachess.config import MCTSConfig, ModelConfig
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.variants import built_in_variants
 
 # -------------------------------------------------------------------------
 # MCTS Search Test Suite

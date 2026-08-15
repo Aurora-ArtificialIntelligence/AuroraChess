@@ -1,7 +1,7 @@
-"""Unit tests for WillowChess benchmark module."""
+"""Unit tests for AuroraChess benchmark module."""
 
 from __future__ import annotations
-from willowchess.evaluation.benchmark import run_benchmarks
+from aurorachess.evaluation.benchmark import run_benchmarks
 
 # -------------------------------------------------------------------------
 # Benchmark Test Suite

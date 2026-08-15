@@ -1,18 +1,18 @@
-"""Tests for registry-driven WillowChess variant support."""
+"""Tests for registry-driven AuroraChess variant support."""
 
 from __future__ import annotations
 import chess
 import torch
 import pytest
-from willowchess.variants import ModelStore, built_in_variants, choose_training_variant, get_variant
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.training.monitor import TrainingMonitor
-from willowchess.config import WillowChessConfig
-from willowchess.training.pipeline import TrainingPipeline
-from willowchess.config import MCTSConfig, ModelConfig, SelfPlayConfig
-from willowchess.model.network import ChessNetwork
-from willowchess.self_play.worker import SelfPlayWorker
-from willowchess.mcts.search import MCTS
+from aurorachess.variants import ModelStore, built_in_variants, choose_training_variant, get_variant
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.training.monitor import TrainingMonitor
+from aurorachess.config import AuroraChessConfig
+from aurorachess.training.pipeline import TrainingPipeline
+from aurorachess.config import MCTSConfig, ModelConfig, SelfPlayConfig
+from aurorachess.model.network import ChessNetwork
+from aurorachess.self_play.worker import SelfPlayWorker
+from aurorachess.mcts.search import MCTS
 
 # -------------------------------------------------------------------------
 # Variant Registry and Storage Tests
@@ -49,7 +49,7 @@ def test_all_training_sampler_uses_central_descending_weights(monkeypatch):
 		captured["names"] = [variant.name for variant in population]
 		captured["weights"] = weights
 		return [population[0]]
-	monkeypatch.setattr("willowchess.variants.random.choices", pick)
+	monkeypatch.setattr("aurorachess.variants.random.choices", pick)
 	assert choose_training_variant().name == "standard"
 	assert captured["names"] == [variant.name for variant in built_in_variants()]
 	assert captured["weights"] == sorted(captured["weights"], reverse=True)
@@ -64,7 +64,7 @@ def test_dashboard_tracks_current_generation_variant():
 
 def test_non_stockfish_variant_uses_its_own_model_shape_and_disables_evaluation(tmp_path):
 	"""Fairy training never starts Stockfish mentorship or evaluation services."""
-	config = WillowChessConfig()
+	config = AuroraChessConfig()
 	config.model.num_blocks = 1
 	config.model.num_channels = 8
 	config.replay_buffer_dir = str(tmp_path / "buffer")
@@ -87,7 +87,7 @@ def test_custom_model_trains_from_pgn_without_self_play(tmp_path):
 """,
 		encoding="utf-8",
 	)
-	config = WillowChessConfig()
+	config = AuroraChessConfig()
 	config.model.num_blocks = 1
 	config.model.num_channels = 8
 	config.replay_buffer_dir = str(tmp_path / "buffer")

@@ -1,12 +1,12 @@
-"""Unit tests for WillowChess environment module."""
+"""Unit tests for AuroraChess environment module."""
 
 from __future__ import annotations
 import torch
 import pytest
 import chess
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.environment.game import GameResult, GameState
-from willowchess.environment.positions import RandomPositionGenerator
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.environment.game import GameResult, GameState
+from aurorachess.environment.positions import RandomPositionGenerator
 
 # -------------------------------------------------------------------------
 # Environment Test Suite

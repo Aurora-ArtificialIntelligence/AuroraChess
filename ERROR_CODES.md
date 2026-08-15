@@ -1,6 +1,6 @@
-# WillowChess Error Code Reference System
+# AuroraChess Error Code Reference System
 
-This document provides a comprehensive directory of all error codes used in WillowChess. Every error raised by WillowChess follows a structured diagnostic format containing the unique error code (`ERR-XXX-YYY`), detailed category summary, runtime execution context, and actionable resolution steps.
+This document provides a comprehensive directory of all error codes used in AuroraChess. Every error raised by AuroraChess follows a structured diagnostic format containing the unique error code (`ERR-XXX-YYY`), detailed category summary, runtime execution context, and actionable resolution steps.
 
 ---
 
@@ -8,18 +8,18 @@ This document provides a comprehensive directory of all error codes used in Will
 
 | Code Prefix | Domain Category | Module / Subsystem |
 | :--- | :--- | :--- |
-| **`ERR-CFG`** | Configuration | `willowchess.config` |
-| **`ERR-DEV`** | Hardware & Compute Device | `willowchess.config.device`, `willowchess.utils.affinity` |
-| **`ERR-ENV`** | Board & Move Environment | `willowchess.environment` |
-| **`ERR-MDL`** | Model Architecture & Tensors | `willowchess.model` |
-| **`ERR-MCT`** | Monte Carlo Tree Search | `willowchess.mcts` |
-| **`ERR-BUF`** | Replay Buffer & Self-Play | `willowchess.self_play` |
-| **`ERR-CKP`** | Checkpoints & Model Lineage | `willowchess.checkpoints` |
-| **`ERR-TRN`** | Training Loop & Mentorship | `willowchess.training` |
-| **`ERR-INF`** | Inference & UCI Engine | `willowchess.inference` |
-| **`ERR-EVL`** | Evaluation & Elo Benchmarking | `willowchess.evaluation` |
-| **`ERR-DIS`** | Distributed Training Protocol | `willowchess.distributed` |
-| **`ERR-CLI`** | CLI & Interactive GUI | `willowchess.cli` |
+| **`ERR-CFG`** | Configuration | `aurorachess.config` |
+| **`ERR-DEV`** | Hardware & Compute Device | `aurorachess.config.device`, `aurorachess.utils.affinity` |
+| **`ERR-ENV`** | Board & Move Environment | `aurorachess.environment` |
+| **`ERR-MDL`** | Model Architecture & Tensors | `aurorachess.model` |
+| **`ERR-MCT`** | Monte Carlo Tree Search | `aurorachess.mcts` |
+| **`ERR-BUF`** | Replay Buffer & Self-Play | `aurorachess.self_play` |
+| **`ERR-CKP`** | Checkpoints & Model Lineage | `aurorachess.checkpoints` |
+| **`ERR-TRN`** | Training Loop & Mentorship | `aurorachess.training` |
+| **`ERR-INF`** | Inference & UCI Engine | `aurorachess.inference` |
+| **`ERR-EVL`** | Evaluation & Elo Benchmarking | `aurorachess.evaluation` |
+| **`ERR-DIS`** | Distributed Training Protocol | `aurorachess.distributed` |
+| **`ERR-CLI`** | CLI & Interactive GUI | `aurorachess.cli` |
 
 ---
 
@@ -178,7 +178,7 @@ This document provides a comprehensive directory of all error codes used in Will
 
 #### `ERR-CKP-004`: Missing Mandatory Checkpoint State Keys
 - **Summary**: Loaded checkpoint dictionary is missing required `'model_state_dict'` or `'model_state'`.
-- **Triggers**: Loading arbitrary `.pt` files not formatted as WillowChess checkpoints.
+- **Triggers**: Loading arbitrary `.pt` files not formatted as AuroraChess checkpoints.
 - **Resolution**: Save checkpoints exclusively using `CheckpointManager.save()`.
 
 #### `ERR-CKP-005`: Symlink Promotion Failure
@@ -255,7 +255,7 @@ This document provides a comprehensive directory of all error codes used in Will
 #### `ERR-DIS-001`: Distributed Worker Payload Serialization Error
 - **Summary**: Failed to serialize or deserialize message payload across distributed worker protocol.
 - **Triggers**: Protocol buffer or message JSON serialization failure.
-- **Resolution**: Ensure worker and master processes use identical WillowChess software versions.
+- **Resolution**: Ensure worker and master processes use identical AuroraChess software versions.
 
 #### `ERR-DIS-002`: Distributed Worker Communication Timeout
 - **Summary**: Master node lost communication with distributed worker process.
@@ -267,9 +267,9 @@ This document provides a comprehensive directory of all error codes used in Will
 ### CLI & Interactive GUI Errors (`ERR-CLI-xxx`)
 
 #### `ERR-CLI-001`: CLI Command Line Argument Error
-- **Summary**: Unrecognized command line command or invalid argument passed to `willowchess` CLI.
-- **Triggers**: Typing invalid CLI subcommand (e.g. `willowchess invalid-cmd`).
-- **Resolution**: Run `willowchess --help` to list supported subcommands (`train`, `play`, `gui`, `uci`, `eval`).
+- **Summary**: Unrecognized command line command or invalid argument passed to `aurorachess` CLI.
+- **Triggers**: Typing invalid CLI subcommand (e.g. `aurorachess invalid-cmd`).
+- **Resolution**: Run `aurorachess --help` to list supported subcommands (`train`, `play`, `gui`, `uci`, `eval`).
 
 #### `ERR-CLI-002`: Invalid Interactive Move Input
 - **Summary**: User entered an invalid algebraic or coordinate move string in interactive CLI/GUI play.

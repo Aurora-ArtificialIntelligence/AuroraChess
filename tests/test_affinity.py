@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import unittest
 from unittest.mock import patch, MagicMock
-from willowchess.utils.affinity import parse_core_spec, set_cpu_affinity
+from aurorachess.utils.affinity import parse_core_spec, set_cpu_affinity
 
 # -------------------------------------------------------------------------
 # CPU Affinity Test Suite

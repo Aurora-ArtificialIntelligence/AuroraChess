@@ -1,4 +1,4 @@
-# WillowChess Configuration
+# AuroraChess Configuration
 
 # ==============================================================================
 
@@ -149,5 +149,5 @@ distributed:
 
 # ==============================================================================
 
-checkpoint_dir: "~/WillowChess/models" # Directory for saving model weight checkpoints
-log_dir: "~/WillowChess/logs"   # Directory for saving training logs and TensorBoard metrics
+checkpoint_dir: "~/AuroraChess/models" # Directory for saving model weight checkpoints
+log_dir: "~/AuroraChess/logs"   # Directory for saving training logs and TensorBoard metrics

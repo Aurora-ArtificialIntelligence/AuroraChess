@@ -3,14 +3,14 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "willowchess"
+name = "aurorachess"
 version = "0.1.0"
 description = "An AlphaZero-style chess engine that learns purely through self-play"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE.md"}
 authors = [
-    {name = "Willow"},
+    {name = "Aurora"},
 ]
 
 dependencies = [
@@ -25,12 +25,12 @@ onnx = ["onnxruntime>=1.16"]
 dev = ["pytest>=7.0", "pytest-cov", "mypy"]
 
 [project.scripts]
-willowchess = "willowchess.cli.main:main"
-willowchess-uci = "willowchess.cli.main:main_uci"
+aurorachess = "aurorachess.cli.main:main"
+aurorachess-uci = "aurorachess.cli.main:main_uci"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["willowchess*"]
+include = ["aurorachess*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

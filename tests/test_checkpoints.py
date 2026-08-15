@@ -1,11 +1,11 @@
-"""Unit tests for WillowChess checkpoint management."""
+"""Unit tests for AuroraChess checkpoint management."""
 
 from __future__ import annotations
 import torch
 import tempfile
-from willowchess.model import create_model
-from willowchess.config import ModelConfig
-from willowchess.checkpoints.manager import CheckpointManager
+from aurorachess.model import create_model
+from aurorachess.config import ModelConfig
+from aurorachess.checkpoints.manager import CheckpointManager
 
 # -------------------------------------------------------------------------
 # Checkpoint Manager Test Suite

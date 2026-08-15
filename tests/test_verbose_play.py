@@ -6,15 +6,15 @@ import sys
 import torch
 import chess
 import argparse
-from willowchess.model import create_model
-from willowchess.cli.main import handle_play
-from willowchess.mcts.node import MCTSNode
-from willowchess.mcts.search import MCTS
-from willowchess.cli.gui import TerminalChessGUI
-from willowchess.cli.display import BoardDisplay
-from willowchess.config import ModelConfig, MCTSConfig
-from willowchess.inference.engine import InferenceEngine
-from willowchess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.model import create_model
+from aurorachess.cli.main import handle_play
+from aurorachess.mcts.node import MCTSNode
+from aurorachess.mcts.search import MCTS
+from aurorachess.cli.gui import TerminalChessGUI
+from aurorachess.cli.display import BoardDisplay
+from aurorachess.config import ModelConfig, MCTSConfig
+from aurorachess.inference.engine import InferenceEngine
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
 
 # -------------------------------------------------------------------------
 # Verbose Play Test Suite

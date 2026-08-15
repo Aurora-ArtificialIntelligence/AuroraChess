@@ -1,15 +1,15 @@
-"""End-to-end integration tests for WillowChess."""
+"""End-to-end integration tests for AuroraChess."""
 
 from __future__ import annotations
 import torch
 import chess
 import tempfile
 from pathlib import Path
-from willowchess.model import create_model
-from willowchess.mcts.search import MCTS
-from willowchess.config import WillowChessConfig, MCTSConfig, ModelConfig
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.training.pipeline import TrainingPipeline
+from aurorachess.model import create_model
+from aurorachess.mcts.search import MCTS
+from aurorachess.config import AuroraChessConfig, MCTSConfig, ModelConfig
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.training.pipeline import TrainingPipeline
 
 # -------------------------------------------------------------------------
 # Integration Test Suite
@@ -17,7 +17,7 @@ from willowchess.training.pipeline import TrainingPipeline
 
 def test_full_pipeline_single_generation():
 	with tempfile.TemporaryDirectory() as tmp_dir:
-		config = WillowChessConfig()
+		config = AuroraChessConfig()
 		config.model.num_blocks = 2
 		config.model.num_channels = 32
 		config.self_play.max_game_length = 10
@@ -41,7 +41,7 @@ def test_full_pipeline_single_generation():
 
 def test_pipeline_initial_checkpoint_and_generations_flag():
 	with tempfile.TemporaryDirectory() as tmp_dir:
-		config = WillowChessConfig()
+		config = AuroraChessConfig()
 		config.model.num_blocks = 2
 		config.model.num_channels = 16
 		config.self_play.max_game_length = 5
@@ -64,7 +64,7 @@ def test_pipeline_initial_checkpoint_and_generations_flag():
 
 def test_pipeline_restores_nested_trainer_state(tmp_path):
 	"""Pipeline resumes the trainer state stored in checkpoint metadata."""
-	config = WillowChessConfig()
+	config = AuroraChessConfig()
 	config.model.num_blocks = 1
 	config.model.num_channels = 8
 	config.mentor.enabled = False
@@ -77,7 +77,7 @@ def test_pipeline_restores_nested_trainer_state(tmp_path):
 
 def test_pipeline_defers_promotion_matches_until_the_configured_interval(tmp_path):
 	"""Sparse evaluation leaves the champion unchanged until a due generation."""
-	config = WillowChessConfig()
+	config = AuroraChessConfig()
 	config.model.num_blocks = 1
 	config.model.num_channels = 8
 	config.evaluation.interval_generations = 10

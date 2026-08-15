@@ -1,6 +1,6 @@
-# WillowChess Variant Support
+# AuroraChess Variant Support
 
-WillowChess uses the Lichess rulesets implemented by `python-chess`. The canonical identifiers below are defined once in `willowchess/variants.py`; aliases are accepted at the CLI and resolve to these identifiers. Each built-in model owns its checkpoint, metadata, and replay-buffer state.
+AuroraChess uses the Lichess rulesets implemented by `python-chess`. The canonical identifiers below are defined once in `aurorachess/variants.py`; aliases are accepted at the CLI and resolve to these identifiers. Each built-in model owns its checkpoint, metadata, and replay-buffer state.
 
 | Canonical name | Aliases | Initial position and rules | Win and draw handling | Model adaptation |
 | --- | --- | --- | --- | --- |
@@ -15,10 +15,10 @@ WillowChess uses the Lichess rulesets implemented by `python-chess`. The canonic
 
 ## Storage and training
 
-The default model root is `~/WillowChess/models/`. Standard resolves to `~/WillowChess/models/standard/`; other built-ins resolve to `~/WillowChess/models/variants/<canonical-name>/`; user models resolve only after built-ins to `~/WillowChess/models/custom/<name>/`. `willowchess train --variant all` schedules only built-ins and uses the central registry weights (or `training.variant_weights` in configuration). The default weights are deliberately descending in priority order and give Standard a majority.
+The default model root is `~/AuroraChess/models/`. Standard resolves to `~/AuroraChess/models/standard/`; other built-ins resolve to `~/AuroraChess/models/variants/<canonical-name>/`; user models resolve only after built-ins to `~/AuroraChess/models/custom/<name>/`. `aurorachess train --variant all` schedules only built-ins and uses the central registry weights (or `training.variant_weights` in configuration). The default weights are deliberately descending in priority order and give Standard a majority.
 
 Stockfish mentorship and the challenger evaluation/promotion match are instantiated only for Standard and Chess960. All other variants explicitly bypass them regardless of `config.yaml`; this avoids accidentally treating Stockfish as a fairy-chess engine.
 
-Custom models never self-play. Run `willowchess train --variant my-model --games-folder /path/to/pgns`; completed PGNs are converted to supervised policy/value samples and trained in `~/WillowChess/models/custom/my-model/`.
+Custom models never self-play. Run `aurorachess train --variant my-model --games-folder /path/to/pgns`; completed PGNs are converted to supervised policy/value samples and trained in `~/AuroraChess/models/custom/my-model/`.
 
 The rule descriptions above were verified against Lichess: [Chess960](https://lichess.org/variant/chess960), [Antichess](https://lichess.org/variant/antichess), [Atomic](https://lichess.org/variant/atomic), [Crazyhouse](https://lichess.org/variant/crazyhouse), [Three-Check](https://lichess.org/variant/threeCheck), [King of the Hill](https://lichess.org/variant/kingOfTheHill), and [Racing Kings](https://lichess.org/variant/racingKings).

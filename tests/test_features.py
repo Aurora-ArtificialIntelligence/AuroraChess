@@ -1,23 +1,23 @@
-"""Unit tests for WillowChess additional features."""
+"""Unit tests for AuroraChess additional features."""
 
 from __future__ import annotations
 import tempfile
 import torch
 import chess
-from willowchess.model import create_model
-from willowchess.training.trainer import Trainer
-from willowchess.training.mentor import StockfishMentor
-from willowchess.self_play.worker import SelfPlayWorker
-from willowchess.config.device import get_device_manager
-from willowchess.training.human_games import HumanGameProcessor
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.inference.engine import InferenceEngine, PositionEvaluation
-from willowchess.config import (
+from aurorachess.model import create_model
+from aurorachess.training.trainer import Trainer
+from aurorachess.training.mentor import StockfishMentor
+from aurorachess.self_play.worker import SelfPlayWorker
+from aurorachess.config.device import get_device_manager
+from aurorachess.training.human_games import HumanGameProcessor
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.inference.engine import InferenceEngine, PositionEvaluation
+from aurorachess.config import (
 	DifficultyConfig,
 	MentorConfig,
 	ModelConfig,
 	SelfPlayConfig,
-	WillowChessConfig,
+	AuroraChessConfig,
 )
 
 # -------------------------------------------------------------------------
@@ -71,7 +71,7 @@ def test_human_game_training_integration():
 [Date "2026.08.07"]
 [Round "1"]
 [White "Human"]
-[Black "WillowChess"]
+[Black "AuroraChess"]
 [Result "1-0"]
 
 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0"""
@@ -80,7 +80,7 @@ def test_human_game_training_integration():
 	config = ModelConfig(num_blocks=2, num_channels=32)
 	model = create_model(config)
 	device_mgr = get_device_manager("cpu")
-	trainer = Trainer(model, WillowChessConfig().training, device_mgr)
+	trainer = Trainer(model, AuroraChessConfig().training, device_mgr)
 	metrics = trainer.train_on_human_game(samples)
 	assert "total_loss" in metrics
 	assert metrics["total_loss"] >= 0.0
@@ -99,7 +99,7 @@ def test_varied_random_starting_positions():
 	"""Test varied random starting positions in self-play worker."""
 	model_config = ModelConfig(num_blocks=2, num_channels=32)
 	model = create_model(model_config)
-	mcts_config = WillowChessConfig().mcts
+	mcts_config = AuroraChessConfig().mcts
 	mcts_config.num_simulations = 5
 	self_play_config = SelfPlayConfig(max_game_length=5)
 	worker = SelfPlayWorker(

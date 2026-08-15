@@ -1,6 +1,6 @@
-# Contributing to WillowChess
+# Contributing to AuroraChess
 
-Thank you for contributing to **WillowChess**! WillowChess is an AlphaZero-style chess engine written in Python and PyTorch that learns purely through self-play and Monte Carlo Tree Search (MCTS).
+Thank you for contributing to **AuroraChess**! AuroraChess is an AlphaZero-style chess engine written in Python and PyTorch that learns purely through self-play and Monte Carlo Tree Search (MCTS).
 
 This guide outlines the architectural design language, coding conventions, formatting standards, and verification workflow required for all contributions.
 
@@ -8,7 +8,7 @@ This guide outlines the architectural design language, coding conventions, forma
 
 ## 1. Code Style & Formatting Standards
 
-All Python code in WillowChess must adhere strictly to the design language:
+All Python code in AuroraChess must adhere strictly to the design language:
 
 ### Tab Indentation
 - Use tab indentation (`\t`).
@@ -23,7 +23,7 @@ All Python code in WillowChess must adhere strictly to the design language:
   import sys
   import chess
   from typing import Any, Optional
-  from willowchess.cli.display import BoardDisplay
+  from aurorachess.cli.display import BoardDisplay
   ```
 
 ### British English Standard
@@ -32,7 +32,7 @@ All Python code in WillowChess must adhere strictly to the design language:
 ### Module Headers & Section Comment Dividers
 - Every file must start with `from __future__ import annotations` followed by a concise single-line top module docstring:
   ```python
-  """Main command-line interface entry point for WillowChess."""
+  """Main command-line interface entry point for AuroraChess."""
   ```
 - Use 75-character wide comment block dividers for separating distinct subsystems, functions, or subcommands:
   ```python
@@ -60,8 +60,8 @@ Command help pages, epilogs, and docstrings must end with an `Examples:` block:
 ```python
 epilog=(
 	"Examples:\n"
-	"  willowchess train --generations 50 --device cuda\n"
-	"  willowchess play --difficulty 15 --colour white\n"
+	"  aurorachess train --generations 50 --device cuda\n"
+	"  aurorachess play --difficulty 15 --colour white\n"
 )
 ```
 
@@ -77,20 +77,20 @@ To maintain fast CLI startup times and clean execution:
 
 ## 4. Error Handling & Diagnostics
 
-All custom exceptions derive from `WillowChessError` in `willowchess/errors.py`.
+All custom exceptions derive from `AuroraChessError` in `aurorachess/errors.py`.
 
 ### Diagnostic Codes
 Every raised exception or diagnostic message MUST include a unique error code following the pattern `ERR-<CATEGORY>-<NUM>` (documented in `ERROR_CODES.md`):
 
 ```python
-from willowchess.errors import ModelError
+from aurorachess.errors import ModelError
 
 raise ModelError(
 	message="Tensor spatial dimensions do not match board representation.",
 	code="ERR-MDL-001",
 	details="Expected tensor shape (N, 18, 8, 8), received shape (N, 12, 8, 8).",
 	context={"expected_planes": 18, "received_planes": state_tensor.shape[1]},
-	resolution="Verify plane encoding pipeline in willowchess.environment.features."
+	resolution="Verify plane encoding pipeline in aurorachess.environment.features."
 )
 ```
 
@@ -111,6 +111,6 @@ Always perform verification in the project virtual environment `./venv/`:
 
 1. **Virtual Environment**:
    - Run unit tests: `venv/bin/pytest`
-   - Run static type checker: `venv/bin/mypy willowchess`
-   - Test CLI execution: `venv/bin/willowchess`
+   - Run static type checker: `venv/bin/mypy aurorachess`
+   - Test CLI execution: `venv/bin/aurorachess`
 2. **Zero Regressions**: All existing unit tests MUST pass 100% cleanly before submitting contributions.

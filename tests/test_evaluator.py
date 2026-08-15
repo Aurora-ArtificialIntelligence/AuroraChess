@@ -2,10 +2,10 @@ from __future__ import annotations
 """Tests for batched challenger evaluation."""
 
 import torch
-from willowchess.config import EvaluationConfig, ModelConfig
-from willowchess.environment.board import BoardEncoder, MoveEncoder
-from willowchess.evaluation.evaluator import ModelEvaluator
-from willowchess.model import create_model
+from aurorachess.config import EvaluationConfig, ModelConfig
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.evaluation.evaluator import ModelEvaluator
+from aurorachess.model import create_model
 
 # -------------------------------------------------------------------------
 # Evaluation Test Suite

@@ -3,7 +3,7 @@
 from __future__ import annotations
 import time
 import unittest
-from willowchess.training.monitor import TrainingMonitor, TrainingStats
+from aurorachess.training.monitor import TrainingMonitor, TrainingStats
 
 # -------------------------------------------------------------------------
 # Training Monitor Test Suite

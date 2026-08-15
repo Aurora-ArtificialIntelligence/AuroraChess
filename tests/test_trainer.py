@@ -1,4 +1,4 @@
-"""Unit tests for WillowChess trainer and human game processing."""
+"""Unit tests for AuroraChess trainer and human game processing."""
 
 from __future__ import annotations
 import io
@@ -7,12 +7,12 @@ import chess
 import pytest
 import chess.pgn
 from torch.optim.lr_scheduler import CosineAnnealingLR, LambdaLR, MultiStepLR
-from willowchess.model import create_model
-from willowchess.training.trainer import Trainer
-from willowchess.config.device import DeviceManager
-from willowchess.config import ModelConfig, TrainingConfig
-from willowchess.training.human_games import HumanGameProcessor
-from willowchess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.model import create_model
+from aurorachess.training.trainer import Trainer
+from aurorachess.config.device import DeviceManager
+from aurorachess.config import ModelConfig, TrainingConfig
+from aurorachess.training.human_games import HumanGameProcessor
+from aurorachess.environment.board import BoardEncoder, MoveEncoder
 
 # -------------------------------------------------------------------------
 # Trainer Test Suite

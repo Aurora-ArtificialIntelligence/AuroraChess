@@ -1,12 +1,12 @@
-"""Unit tests for WillowChess neural network model."""
+"""Unit tests for AuroraChess neural network model."""
 
 from __future__ import annotations
 import torch
 import pytest
-from willowchess.model import create_model
-from willowchess.config import ModelConfig
-from willowchess.model.network import ChessNetwork
-from willowchess.model.utils import count_parameters, model_summary
+from aurorachess.model import create_model
+from aurorachess.config import ModelConfig
+from aurorachess.model.network import ChessNetwork
+from aurorachess.model.utils import count_parameters, model_summary
 
 # -------------------------------------------------------------------------
 # Neural Network Model Test Suite

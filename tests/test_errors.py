@@ -1,15 +1,15 @@
-"""Tests for WillowChess error handling, custom exception hierarchy, and error code system."""
+"""Tests for AuroraChess error handling, custom exception hierarchy, and error code system."""
 
 from __future__ import annotations
 import chess
 import torch
 import pytest
-from willowchess.checkpoints.manager import CheckpointManager
-from willowchess.environment.board import MoveEncoder, BoardEncoder
-from willowchess.model.network import ChessNetwork
-from willowchess.config import ModelConfig, MCTSConfig, TrainingConfig, DifficultyConfig, WillowChessConfig
-from willowchess.errors import (
-	WillowChessError,
+from aurorachess.checkpoints.manager import CheckpointManager
+from aurorachess.environment.board import MoveEncoder, BoardEncoder
+from aurorachess.model.network import ChessNetwork
+from aurorachess.config import ModelConfig, MCTSConfig, TrainingConfig, DifficultyConfig, AuroraChessConfig
+from aurorachess.errors import (
+	AuroraChessError,
 	ConfigError,
 	DeviceError,
 	BoardEnvironmentError,
@@ -30,7 +30,7 @@ from willowchess.errors import (
 # -------------------------------------------------------------------------
 
 def test_base_error_formatting():
-	err = WillowChessError(
+	err = AuroraChessError(
 		message="Test failure message",
 		code="ERR-TST-999",
 		details="Verbose explanation of failure.",
@@ -38,7 +38,7 @@ def test_base_error_formatting():
 		resolution="Fix the test parameter.",
 	)
 	formatted = str(err)
-	assert "[ERR-TST-999] WillowChessError: Test failure message" in formatted
+	assert "[ERR-TST-999] AuroraChessError: Test failure message" in formatted
 	assert "Details: Verbose explanation of failure." in formatted
 	assert "Context: param1=123, param2='value'" in formatted
 	assert "Resolution: Fix the test parameter." in formatted
@@ -46,11 +46,11 @@ def test_base_error_formatting():
 def test_exception_inheritance_backwards_compatibility():
 	cfg_err = ConfigError("Bad config")
 	assert isinstance(cfg_err, ValueError)
-	assert isinstance(cfg_err, WillowChessError)
+	assert isinstance(cfg_err, AuroraChessError)
 	ckp_not_found = CheckpointNotFoundError("Missing checkpoint")
 	assert isinstance(ckp_not_found, FileNotFoundError)
 	assert isinstance(ckp_not_found, CheckpointError)
-	assert isinstance(ckp_not_found, WillowChessError)
+	assert isinstance(ckp_not_found, AuroraChessError)
 	ckp_key = CheckpointKeyError("Missing state dict key")
 	assert isinstance(ckp_key, KeyError)
 	assert isinstance(ckp_key, CheckpointError)

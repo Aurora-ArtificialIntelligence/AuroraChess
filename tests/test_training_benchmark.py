@@ -3,13 +3,13 @@
 from __future__ import annotations
 from pathlib import Path
 
-from willowchess.evaluation.training_benchmark import BatchMeasurement
-from willowchess.evaluation.training_benchmark import percentage_gain
-from willowchess.evaluation.training_benchmark import TUNING_BATCH_SIZES
-from willowchess.evaluation.training_benchmark import tuning_result_from_batch_profiles
-from willowchess.evaluation.training_benchmark import update_self_play_batch_size
-from willowchess.evaluation.training_benchmark import update_training_batch_size
-from willowchess.evaluation.training_benchmark import wait_for_keypress
+from aurorachess.evaluation.training_benchmark import BatchMeasurement
+from aurorachess.evaluation.training_benchmark import percentage_gain
+from aurorachess.evaluation.training_benchmark import TUNING_BATCH_SIZES
+from aurorachess.evaluation.training_benchmark import tuning_result_from_batch_profiles
+from aurorachess.evaluation.training_benchmark import update_self_play_batch_size
+from aurorachess.evaluation.training_benchmark import update_training_batch_size
+from aurorachess.evaluation.training_benchmark import wait_for_keypress
 
 # -------------------------------------------------------------------------
 # Adaptive Batch Tuner Test Suite
@@ -83,7 +83,7 @@ def test_wait_for_keypress_does_not_block_without_an_interactive_terminal(monkey
 		def isatty(self) -> bool:
 			return False
 	monkeypatch.setattr(
-		"willowchess.evaluation.training_benchmark.sys.stdin",
+		"aurorachess.evaluation.training_benchmark.sys.stdin",
 		NonInteractiveInput(),
 	)
 	wait_for_keypress()
@@ -98,19 +98,19 @@ def test_wait_for_keypress_handles_control_c_cleanly(monkeypatch, capsys):
 		def read(self, _: int) -> str:
 			raise KeyboardInterrupt
 	monkeypatch.setattr(
-		"willowchess.evaluation.training_benchmark.sys.stdin",
+		"aurorachess.evaluation.training_benchmark.sys.stdin",
 		InteractiveInput(),
 	)
 	monkeypatch.setattr(
-		"willowchess.evaluation.training_benchmark.termios.tcgetattr",
+		"aurorachess.evaluation.training_benchmark.termios.tcgetattr",
 		lambda _: ["saved"],
 	)
 	restored = []
 	monkeypatch.setattr(
-		"willowchess.evaluation.training_benchmark.termios.tcsetattr",
+		"aurorachess.evaluation.training_benchmark.termios.tcsetattr",
 		lambda *args: restored.append(args),
 	)
-	monkeypatch.setattr("willowchess.evaluation.training_benchmark.tty.setcbreak", lambda _: None)
+	monkeypatch.setattr("aurorachess.evaluation.training_benchmark.tty.setcbreak", lambda _: None)
 	wait_for_keypress()
 	assert restored == [(0, 1, ["saved"])]
 	assert capsys.readouterr().out.endswith("\n")
