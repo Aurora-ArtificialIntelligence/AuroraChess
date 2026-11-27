@@ -1,6 +1,6 @@
+from __future__ import annotations
 """Configuration and device management for AuroraChess."""
 
-from __future__ import annotations
 import os
 import json
 import math
@@ -54,10 +54,19 @@ def initialise_data_directories() -> Path:
 
 @dataclass
 class ModelConfig:
-	"""Neural network architecture configuration."""
+	"""Chess-specialised Transformer architecture configuration."""
 
-	num_blocks: int = 10
-	num_channels: int = 128
+	architecture: str = "aurora_spatial_transformer.v2.control"
+	position_encoding: str = "aurora.tokens.v3.control"
+	action_codec: str = "aurora.az73.v1"
+	value_semantics: str = "side_to_move_outcome.v1"
+	width: int = 256
+	num_blocks: int = 8
+	num_channels: Optional[int] = None
+	num_heads: int = 8
+	ffn_hidden: int = 512
+	dropout: float = 0.0
+	history_length: int = 8
 	input_planes: int = 20
 	policy_output_size: int = 4672
 	value_head_hidden: int = 256
@@ -65,26 +74,94 @@ class ModelConfig:
 	value_head_channels: int = 1
 
 	def __post_init__(self) -> None:
+		if self.num_channels is None:
+			self.num_channels = self.width
+		else:
+			self.width = self.num_channels
 		self.validate()
 
 	def validate(self) -> None:
 		"""Validate model configuration parameters."""
 		from aurorachess.errors import ConfigError
+		if self.architecture != "aurora_spatial_transformer.v2.control":
+			raise ConfigError(
+				message="Unsupported model architecture in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"Expected 'aurora_spatial_transformer.v2.control', got {self.architecture!r}.",
+				context={"architecture": self.architecture},
+				resolution="Select the Aurora spatial Transformer architecture or use an explicit legacy checkpoint loader.",
+			)
+		if self.value_semantics != "side_to_move_outcome.v1":
+			raise ConfigError(
+				message="Unsupported model value semantics in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"Expected 'side_to_move_outcome.v1', got {self.value_semantics!r}.",
+				context={"value_semantics": self.value_semantics},
+				resolution="Use bounded side-to-move outcome values for Transformer checkpoints and MCTS.",
+			)
+		if self.position_encoding != "aurora.tokens.v3.control":
+			raise ConfigError(
+				message="Unsupported position encoding in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"Expected 'aurora.tokens.v3.control', got {self.position_encoding!r}.",
+				context={"position_encoding": self.position_encoding},
+				resolution="Use the versioned 74-token structured position and control encoding.",
+			)
+		if self.action_codec != "aurora.az73.v1":
+			raise ConfigError(
+				message="Unsupported action codec in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"Expected 'aurora.az73.v1', got {self.action_codec!r}.",
+				context={"action_codec": self.action_codec},
+				resolution="Use the preserved 4672/4864/4992 AuroraChess action layout.",
+			)
 		if self.num_blocks <= 0:
 			raise ConfigError(
-				message="Invalid residual blocks count in ModelConfig.",
+				message="Invalid Transformer blocks count in ModelConfig.",
 				code="ERR-CFG-001",
 				details=f"'num_blocks' must be a positive integer greater than 0, got {self.num_blocks}.",
 				context={"num_blocks": self.num_blocks},
-				resolution="Set 'num_blocks' in model configuration to a positive integer (e.g., 10 or 20).",
+				resolution="Set 'num_blocks' to a positive integer such as 4, 8, or 12.",
 			)
-		if self.num_channels <= 0:
+		if self.num_channels is None or self.num_channels < 4 or self.num_channels % 4 != 0:
 			raise ConfigError(
-				message="Invalid convolutional channels count in ModelConfig.",
+				message="Invalid Transformer width in ModelConfig.",
 				code="ERR-CFG-001",
-				details=f"'num_channels' must be a positive integer greater than 0, got {self.num_channels}.",
-				context={"num_channels": self.num_channels},
-				resolution="Set 'num_channels' in model configuration to a positive integer (e.g., 128 or 256).",
+				details=f"'width' must be a positive multiple of four, got {self.num_channels}.",
+				context={"width": self.num_channels},
+				resolution="Set 'width' or legacy 'num_channels' to a multiple of four such as 128 or 256.",
+			)
+		if self.num_heads <= 0:
+			raise ConfigError(
+				message="Invalid attention head count in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"'num_heads' must be positive, got {self.num_heads}.",
+				context={"num_heads": self.num_heads},
+				resolution="Set 'num_heads' to a positive preferred head count; AuroraChess resolves a compatible divisor.",
+			)
+		if self.ffn_hidden <= 0:
+			raise ConfigError(
+				message="Invalid feed-forward width in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"'ffn_hidden' must be positive, got {self.ffn_hidden}.",
+				context={"ffn_hidden": self.ffn_hidden},
+				resolution="Set 'ffn_hidden' to a positive integer such as 256 or 512.",
+			)
+		if not 0.0 <= self.dropout < 1.0:
+			raise ConfigError(
+				message="Invalid model dropout in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"'dropout' must be in [0.0, 1.0), got {self.dropout}.",
+				context={"dropout": self.dropout},
+				resolution="Use 0.0 for the default deterministic AlphaZero training path.",
+			)
+		if self.history_length != 8:
+			raise ConfigError(
+				message="Invalid Transformer history length in ModelConfig.",
+				code="ERR-CFG-001",
+				details=f"The aurora.tokens.v3.control schema requires exactly 8 history plies, got {self.history_length}.",
+				context={"history_length": self.history_length},
+				resolution="Set 'history_length' to 8 for the fixed 74-token architecture.",
 			)
 		if self.input_planes <= 0:
 				raise ConfigError(
@@ -103,18 +180,32 @@ class ModelConfig:
 				resolution="Set 'policy_output_size' to the active variant's registered action-space size.",
 			)
 
+	def resolved_num_heads(self) -> int:
+		"""Resolve the widest valid 2D-RoPE head layout up to the requested count."""
+		width = int(self.num_channels or self.width)
+		for head_count in range(min(width, self.num_heads), 0, -1):
+			if width % head_count == 0 and (width // head_count) % 4 == 0:
+				return head_count
+		raise ValueError(f"No valid attention head count can be resolved for width {width}.")
+
 	def estimate_parameters(self) -> int:
 		"""Estimate the total number of trainable parameters."""
-		c = self.num_channels
-		inp = self.input_planes
-		initial_conv = inp * c * 9 + c * 2
-		per_block = 2 * (c * c * 9) + 2 * (c * 2)
-		residual_tower = self.num_blocks * per_block
-		ph_c = self.policy_head_channels
-		policy_head = (c * ph_c + ph_c * 2 + (ph_c * 64 + 1) * self.policy_output_size)
-		vh_c = self.value_head_channels
-		value_head = (c * vh_c * 1 + vh_c * 2 + vh_c * 64 * self.value_head_hidden + self.value_head_hidden + self.value_head_hidden * 1 + 1)
-		return initial_conv + residual_tower + policy_head + value_head
+		width = int(self.num_channels or self.width)
+		attention = 4 * width * width + 4 * width
+		feed_forward = 3 * width * self.ffn_hidden + 2 * self.ffn_hidden + width
+		norms = 2 * width
+		blocks = self.num_blocks * (attention + feed_forward + norms)
+		legacy_adapter = self.input_planes * width + width
+		embeddings_and_seeds = 992 * width
+		trunk_norms = 2 * width
+		policy_head = width * 73 + 73
+		if self.policy_output_size == 4864:
+			policy_head += width * 3 + 3
+		elif self.policy_output_size == 4992:
+			policy_head += width * 5 + 5
+		value_head = width + width * self.value_head_hidden + 2 * self.value_head_hidden + 1
+		control_head = 18 * width + width + 3 * width + 17 * width + 17
+		return blocks + legacy_adapter + embeddings_and_seeds + trunk_norms + policy_head + value_head + control_head
 
 	def estimate_parameters_human(self) -> str:
 		"""Return a human-readable parameter count estimate."""
@@ -144,6 +235,9 @@ class MCTSConfig:
 	temperature: float = 1.0
 	temperature_final: float = 0.1
 	virtual_loss: int = 3
+	leaf_batch_size: int = 1
+	maximum_inference_batch_size: int = 256
+	deterministic: bool = False
 	fpu_value: float = -0.5
 	add_noise: bool = True
 
@@ -177,6 +271,23 @@ class MCTSConfig:
 				context={"dirichlet_epsilon": self.dirichlet_epsilon},
 				resolution="Set 'dirichlet_epsilon' to a float between 0.0 and 1.0 (e.g. 0.25).",
 			)
+		if self.virtual_loss < 0 or self.leaf_batch_size <= 0 or self.maximum_inference_batch_size <= 0:
+			raise ConfigError(
+				message="Invalid parallel MCTS leaf scheduling configuration.",
+				code="ERR-CFG-002",
+				details=(
+					"'virtual_loss' must be non-negative, while 'leaf_batch_size' and "
+					"'maximum_inference_batch_size' must be positive; "
+					f"received virtual_loss={self.virtual_loss}, leaf_batch_size={self.leaf_batch_size}, "
+					f"maximum_inference_batch_size={self.maximum_inference_batch_size}."
+				),
+				context={
+					"virtual_loss": self.virtual_loss,
+					"leaf_batch_size": self.leaf_batch_size,
+					"maximum_inference_batch_size": self.maximum_inference_batch_size,
+				},
+				resolution="Use non-negative virtual loss and positive leaf and global inference batch limits.",
+			)
 
 # -------------------------------------------------------------------------
 # Self-Play Configuration
@@ -192,7 +303,7 @@ class SelfPlayConfig:
 	random_position_max_moves: int = 24
 	num_workers: int = field(default_factory=lambda: max(1, os.cpu_count() or 1))
 	inference_batch_size: int = 0
-	"""Concurrent game-tree batch size; 0 selects 192 on CUDA and 1 elsewhere."""
+	"""Concurrent game-tree batch size; 0 selects 32 on an accelerator and 1 on CPU."""
 
 	def __post_init__(self) -> None:
 		"""Validate self-play configuration values."""
@@ -204,6 +315,32 @@ class SelfPlayConfig:
 				details=f"'max_game_length' must be positive, got {self.max_game_length}.",
 				context={"max_game_length": self.max_game_length},
 				resolution="Set 'max_game_length' to a positive ply count.",
+			)
+		if not 0.0 <= self.random_position_ratio <= 1.0:
+			raise ConfigError(
+				message="Invalid random-position ratio for self-play.",
+				code="ERR-CFG-003",
+				details=f"'random_position_ratio' must be in [0, 1], got {self.random_position_ratio}.",
+				context={"random_position_ratio": self.random_position_ratio},
+				resolution="Use a fraction from 0.0 through 1.0 for random self-play starts.",
+			)
+		if (
+			self.random_position_min_moves < 0
+			or self.random_position_max_moves < 0
+			or self.random_position_min_moves > self.random_position_max_moves
+		):
+			raise ConfigError(
+				message="Invalid random-position move bounds for self-play.",
+				code="ERR-CFG-003",
+				details=(
+					"Random-position move bounds must be non-negative and ordered; "
+					f"received minimum={self.random_position_min_moves}, maximum={self.random_position_max_moves}."
+				),
+				context={
+					"random_position_min_moves": self.random_position_min_moves,
+					"random_position_max_moves": self.random_position_max_moves,
+				},
+				resolution="Use 0 <= random_position_min_moves <= random_position_max_moves.",
 			)
 		if self.inference_batch_size < 0:
 			raise ConfigError(
@@ -241,6 +378,13 @@ class TrainingConfig:
 	cpu_pin: Optional[str] = None
 	verbose: bool = True
 	variant_weights: dict[str, float] = field(default_factory=dict)
+	seed: int = 0
+	controller_training_mode: str = "off"
+	controller_positions_per_generation: int = 8
+	controller_teacher_budgets: list[int] = field(default_factory=lambda: [4, 16, 64])
+	controller_training_steps: int = 8
+	controller_phase_seconds: float = 30.0
+	controller_search_seconds: float = 1.0
 
 	def __post_init__(self) -> None:
 		self.validate()
@@ -248,6 +392,8 @@ class TrainingConfig:
 	def validate(self) -> None:
 		"""Validate training parameters."""
 		from aurorachess.errors import ConfigError
+		if self.controller_training_mode not in {"off", "teacher", "reinforcement"} or self.controller_positions_per_generation < 2 or self.controller_training_steps < 1 or self.controller_phase_seconds <= 0 or self.controller_search_seconds <= 0 or not self.controller_teacher_budgets or min(self.controller_teacher_budgets) < 1 or max(self.controller_teacher_budgets) > 4096:
+			raise ConfigError(message="Invalid controller training configuration.", code="ERR-CFG-003", details="Use off, teacher or reinforcement with positive bounded budgets and at least two positions.", resolution="Use the default controller settings and enable teacher mode first.")
 		if self.batch_size <= 0:
 			raise ConfigError(
 				message="Invalid batch size in TrainingConfig.",
@@ -302,7 +448,7 @@ class EvaluationConfig:
 	depth_per_move: int = 64
 	simulations_per_move: int = 400
 	inference_batch_size: int = 0
-	"""Concurrent evaluation-game batch size; 0 selects 192 on CUDA and 1 elsewhere."""
+	"""Concurrent evaluation-game batch size; 0 selects 32 on an accelerator and 1 on CPU."""
 	interval_generations: int = 1
 	"""Number of training generations between challenger promotion matches."""
 	stockfish_path: Optional[str] = None
@@ -340,6 +486,7 @@ class MentorConfig:
 
 	enabled: bool = False
 	stockfish_path: Optional[str] = None
+	fairy_stockfish_path: Optional[str] = None
 	positions_per_generation: int = 100
 	initial_mentor_ratio: float = 0.20
 	final_mentor_ratio: float = 0.02
@@ -387,7 +534,7 @@ class DifficultyConfig:
 	def get_temperature_scale(self) -> float:
 		if self.skill_level >= 20:
 			return 1.0
-		return 1.0 + 4.0 * ((20 - self.skill_level) / 20) ** 1.5
+		return float(1.0 + 4.0 * ((20 - self.skill_level) / 20) ** 1.5)
 
 	def get_depth_fraction(self) -> float:
 		if self.skill_level >= 20:
@@ -411,7 +558,7 @@ class DistributedConfig:
 	"""Distributed training configuration."""
 
 	enabled: bool = False
-	backend: str = "nccl"
+	backend: str = "auto"
 	world_size: int = 1
 	rank: int = 0
 	master_addr: str = "localhost"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import torch
-import chess
+from aurorachess import rules as chess
 from typing import List, Dict, Tuple, Optional
 from aurorachess.variants import VariantDefinition, get_variant
 
@@ -64,8 +64,8 @@ class BoardEncoder:
 		planes[19].fill_(board.fullmove_number / 200.0)
 		if self.variant.has_check_counters:
 			remaining = getattr(board, "remaining_checks", (3, 3))
-			own_remaining = remaining[0] if turn == chess.WHITE else remaining[1]
-			opponent_remaining = remaining[1] if turn == chess.WHITE else remaining[0]
+			own_remaining = remaining[int(turn)]
+			opponent_remaining = remaining[int(not turn)]
 			planes[20].fill_((3 - own_remaining) / 3.0)
 			planes[21].fill_((3 - opponent_remaining) / 3.0)
 		if self.variant.has_pockets:
@@ -88,7 +88,7 @@ class BoardEncoder:
 				piece = board.piece_at(square)
 				if piece is None:
 					continue
-				rank = (square >> 3) if piece.color == turn else 7 - (square >> 3)
+				rank = (square >> 3) if turn == chess.WHITE else 7 - (square >> 3)
 				file = square & 7
 				planes[30 if piece.color == turn else 31, rank, file] = 1.0
 		return planes.clone() if out is None else planes
@@ -173,7 +173,7 @@ class MoveEncoder:
 					resolution="Use the active variant's MoveEncoder with a Crazyhouse board.",
 				)
 			rank = self._flip_rank(chess.square_rank(move.to_square), board.turn)
-			return self.POLICY_SIZE + (move.drop - 1) * 64 + rank * 8 + chess.square_file(move.to_square)
+			return int(self.POLICY_SIZE + (move.drop - 1) * 64 + rank * 8 + chess.square_file(move.to_square))
 		turn = board.turn
 		from_file = move.from_square & 7
 		from_rank = move.from_square >> 3
@@ -195,7 +195,7 @@ class MoveEncoder:
 					context={"move": str(move), "variant": self.variant.name},
 					resolution="Use an Antichess board and its registered action layout.",
 				)
-			return self.POLICY_SIZE + from_sq_idx * 3 + (dx + 1)
+			return int(self.POLICY_SIZE + from_sq_idx * 3 + (dx + 1))
 		if move.promotion is not None and move.promotion != chess.QUEEN:
 			dir_idx = dx + 1
 			piece_idx = self._UNDERPROMOTION_PIECES.index(move.promotion)
@@ -217,8 +217,8 @@ class MoveEncoder:
 					)
 				step_x = dx // dist
 				step_y = dy // dist
-				dir_idx = self._direction_to_idx.get((step_x, step_y))
-				if dir_idx is None:
+				direction_index = self._direction_to_idx.get((step_x, step_y))
+				if direction_index is None:
 					from aurorachess.errors import BoardEnvironmentError
 					raise BoardEnvironmentError(
 						message=f"Cannot encode move {move} with invalid direction vector.",
@@ -227,13 +227,13 @@ class MoveEncoder:
 						context={"move": str(move), "step_x": step_x, "step_y": step_y},
 						resolution="Verify move geometry follows valid chess sliding or jump paths.",
 					)
-				move_type = dir_idx * 7 + (dist - 1)
+				move_type = direction_index * 7 + (dist - 1)
 		index = from_sq_idx * 73 + move_type
 		assert 0 <= index < self.POLICY_SIZE, (
 			f"[ERR-ENV-001] Move {move} produced out-of-range policy index {index} "
 			f"(from_sq_idx={from_sq_idx}, move_type={move_type})"
 		)
-		return index
+		return int(index)
 
 	def decode(self, index: int, board: chess.Board) -> chess.Move:
 		"""Decode a policy index (0-4671) back into a chess.Move."""

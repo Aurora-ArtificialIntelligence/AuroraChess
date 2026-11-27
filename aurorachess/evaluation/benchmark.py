@@ -3,19 +3,19 @@
 from __future__ import annotations
 import time
 import torch
-import chess
-import logging
+from aurorachess import rules as chess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Dict, Sequence, TypeVar, cast
 from aurorachess.config import MCTSConfig, ModelConfig, SelfPlayConfig
 from aurorachess.config.device import get_device_manager
-from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.environment.board import MoveEncoder
+from aurorachess.environment.encoding import PositionEncoder
+from aurorachess.checkpoints.manager import CheckpointManager
 from aurorachess.mcts.search import MCTS
 from aurorachess.model.network import ChessNetwork
 from aurorachess.self_play.worker import SelfPlayWorker
 from aurorachess.variants import ModelStore, VariantDefinition, get_variant
-
-logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 # -------------------------------------------------------------------------
@@ -36,30 +36,34 @@ def _measure(device: torch.device, operation: Callable[[], T]) -> tuple[T, float
 	return result, time.perf_counter() - started
 
 def _load_network(model_path: str, device: torch.device, variant: VariantDefinition) -> ChessNetwork:
-	"""Load a compatible model or build a compact benchmark network."""
+	"""Load a compatible model or the explicit compact mock network."""
 	benchmark_config = ModelConfig(
 		num_blocks=4,
 		num_channels=64,
 		input_planes=variant.input_planes,
 		policy_output_size=variant.policy_size,
 	)
-	if model_path == "mock" or not Path(model_path).exists():
+	if model_path == "mock":
 		network = ChessNetwork(benchmark_config)
 		return cast(ChessNetwork, network.to(device).eval())
-	try:
-		checkpoint = torch.load(model_path, map_location=device, weights_only=False)
-		model_config = ModelConfig(**checkpoint.get("model_config", {}))
-		if model_config.input_planes != variant.input_planes or model_config.policy_output_size != variant.policy_size:
-			raise ValueError("Checkpoint model dimensions do not match the selected variant.")
-		network = ChessNetwork(model_config)
-		network.load_state_dict(checkpoint["model_state_dict"])
-		return cast(ChessNetwork, network.to(device).eval())
-	except Exception as error:
-		logger.warning("Failed to load compatible benchmark model %s: %s. Using compact random weights.", model_path, error)
-		network = ChessNetwork(benchmark_config)
-		return cast(ChessNetwork, network.to(device).eval())
+	path = Path(model_path).expanduser()
+	if not path.is_file():
+		raise FileNotFoundError(f"Benchmark checkpoint does not exist: {path}")
+	checkpoint = CheckpointManager.load_weights_only(path)
+	if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model_config"), dict):
+		raise TypeError("Benchmark checkpoint is missing a model_config mapping.")
+	model_config = ModelConfig(**checkpoint["model_config"])
+	CheckpointManager.validate_for_model(checkpoint, model_config, variant.name)
+	if model_config.input_planes != variant.input_planes or model_config.policy_output_size != variant.policy_size:
+		raise ValueError("Checkpoint model dimensions do not match the selected variant.")
+	network = ChessNetwork(model_config)
+	model_state = checkpoint.get("model_state_dict")
+	if not isinstance(model_state, dict):
+		raise KeyError("model_state_dict")
+	network.load_state_dict(model_state)
+	return cast(ChessNetwork, network.to(device).eval())
 
-def _run_forwards(network: ChessNetwork, tensor: torch.Tensor, count: int) -> None:
+def _run_forwards(network: ChessNetwork, tensor: Any, count: int) -> None:
 	"""Run repeated network forwards without autograd allocations."""
 	with torch.inference_mode():
 		for _ in range(count):
@@ -67,11 +71,12 @@ def _run_forwards(network: ChessNetwork, tensor: torch.Tensor, count: int) -> No
 
 def run_benchmarks(
 	model_path: str | None = None,
-	device: str = "cuda",
+	device: str = "auto",
 	num_evals: int = 100,
 	num_simulations: int = 400,
 	variant: VariantDefinition | str | None = None,
 	batch_sizes: Sequence[int] | None = None,
+	mcts_config: MCTSConfig | None = None,
 ) -> Dict[str, Any]:
 	"""Run structured, variant-aware engine performance benchmarks."""
 	if num_evals <= 0 or num_simulations <= 0:
@@ -81,10 +86,11 @@ def run_benchmarks(
 	runtime_variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 	if model_path is None:
 		model_path = str(ModelStore().resolve(runtime_variant.name).best_checkpoint)
-	board_encoder = BoardEncoder(runtime_variant)
+	board_encoder = PositionEncoder(runtime_variant)
 	move_encoder = MoveEncoder(runtime_variant)
 	board = runtime_variant.create_board()
 	network = _load_network(model_path, target_device, runtime_variant)
+	base_mcts_config = mcts_config or MCTSConfig()
 	if target_device.type == "cuda":
 		torch.cuda.reset_peak_memory_stats(target_device)
 	forward_batch_size = min(8, max(2, num_evals))
@@ -98,8 +104,8 @@ def run_benchmarks(
 			raise ValueError("batch_sizes must contain one or more positive integers.")
 	_, encoding_time = _measure(target_device, lambda: [board_encoder.encode(board) for _ in range(num_evals)])
 	_, masking_time = _measure(target_device, lambda: [move_encoder.get_legal_move_mask(board) for _ in range(num_evals)])
-	dummy_input = torch.randn((1, runtime_variant.input_planes, 8, 8), device=target_device)
-	dummy_batch = torch.randn((forward_batch_size, runtime_variant.input_planes, 8, 8), device=target_device)
+	dummy_input = board_encoder.encode_batch([board]).to(target_device)
+	dummy_batch = board_encoder.encode_batch([board] * forward_batch_size).to(target_device)
 	_run_forwards(network, dummy_input, 10)
 	_run_forwards(network, dummy_batch, 10)
 	_, single_forward_time = _measure(target_device, lambda: _run_forwards(network, dummy_input, num_evals))
@@ -107,8 +113,13 @@ def run_benchmarks(
 	_, batched_forward_time = _measure(target_device, lambda: _run_forwards(network, dummy_batch, batch_count))
 	batch_profiles: Dict[str, Dict[str, float | int]] = {}
 	for profile_batch_size in profile_batch_sizes:
+		profile_mcts_config = replace(
+			base_mcts_config,
+			num_simulations=num_simulations,
+			add_noise=False,
+		)
 		mcts = MCTS(
-			network, MCTSConfig(num_simulations=num_simulations, add_noise=False),
+			network, profile_mcts_config,
 			board_encoder, move_encoder, target_device,
 		)
 		batch_boards = [runtime_variant.create_board() for _ in range(profile_batch_size)]
@@ -120,7 +131,7 @@ def run_benchmarks(
 		)
 		self_play_worker = SelfPlayWorker(
 			network,
-			MCTSConfig(num_simulations=num_simulations, add_noise=False),
+			replace(profile_mcts_config),
 			SelfPlayConfig(max_game_length=4, inference_batch_size=profile_batch_size),
 			board_encoder,
 			move_encoder,

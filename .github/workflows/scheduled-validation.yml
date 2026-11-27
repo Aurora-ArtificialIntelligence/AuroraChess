@@ -1,0 +1,40 @@
+name: Rules and hardware acceptance
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m venv venv
+      - run: venv/bin/python -m pip install -e '.[rules-check]'
+      - run: venv/bin/python scripts/check_rules_parity.py
+  hardware:
+    if: ${{ vars.ENABLE_HARDWARE_GATES == 'true' }}
+    strategy:
+      matrix:
+        accelerator: [cuda, rocm]
+    runs-on: [self-hosted, linux, '${{ matrix.accelerator }}']
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv --system-site-packages venv
+      - run: venv/bin/python -m pip install -e '.[dev]'
+      - run: venv/bin/python -c "import os, torch; assert torch.cuda.is_available(); assert bool(torch.version.hip) == (os.environ['EXPECTED_ACCELERATOR'] == 'rocm')"
+        env:
+          EXPECTED_ACCELERATOR: ${{ matrix.accelerator }}
+      - run: venv/bin/pytest -q
+      - run: venv/bin/python scripts/benchmark_reliability.py
+        env:
+          AURORA_BENCH_DEVICE: cuda
+          AURORA_BENCH_OUTPUT: hardware-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: '${{ matrix.accelerator }}-results'
+          path: hardware-results.json

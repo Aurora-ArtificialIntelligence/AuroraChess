@@ -8,6 +8,7 @@ This document provides a comprehensive directory of all error codes used in Auro
 
 | Code Prefix | Domain Category | Module / Subsystem |
 | :--- | :--- | :--- |
+| **`ERR-SYS`** | Unclassified Internal Failure | `aurorachess.errors` |
 | **`ERR-CFG`** | Configuration | `aurorachess.config` |
 | **`ERR-DEV`** | Hardware & Compute Device | `aurorachess.config.device`, `aurorachess.utils.affinity` |
 | **`ERR-ENV`** | Board & Move Environment | `aurorachess.environment` |
@@ -24,6 +25,13 @@ This document provides a comprehensive directory of all error codes used in Auro
 ---
 
 ## Detailed Error Code Directory
+
+### Internal System Errors (`ERR-SYS-xxx`)
+
+#### `ERR-SYS-000`: Unclassified Internal Failure
+- **Summary**: The abstract `AuroraChessError` base was instantiated without a more specific subsystem code.
+- **Triggers**: A caller raises the base exception directly rather than selecting a structured subsystem subclass or explicit code.
+- **Resolution**: Treat this as a developer error, preserve the complete diagnostic context, and replace the call site with the appropriate documented subsystem code.
 
 ### Configuration Errors (`ERR-CFG-xxx`)
 
@@ -76,7 +84,7 @@ This document provides a comprehensive directory of all error codes used in Auro
 ### Board Environment Errors (`ERR-ENV-xxx`)
 
 #### `ERR-ENV-001`: Move Encoding Error
-- **Summary**: Failed to encode a `chess.Move` object into an AlphaZero policy index (`0..4671`).
+- **Summary**: Failed to encode an Aurora `Move` into its registered AlphaZero policy index.
 - **Triggers**: Null moves (dx=0, dy=0), invalid direction vectors, or illegal move geometry.
 - **Resolution**: Ensure the move is legal for the given position before passing to `MoveEncoder.encode()`.
 
@@ -86,9 +94,9 @@ This document provides a comprehensive directory of all error codes used in Auro
 - **Resolution**: Pass policy indices strictly in range `0 <= index < 4672`.
 
 #### `ERR-ENV-003`: Board Tensor Encoding Error
-- **Summary**: Failed to convert a `chess.Board` object into a neural network input tensor.
+- **Summary**: Failed to convert an Aurora `BoardState` into a neural network input tensor.
 - **Triggers**: Passing `None` or corrupt board objects to `BoardEncoder.encode()`.
-- **Resolution**: Verify `chess.Board` instance validity before tensor encoding.
+- **Resolution**: Verify `BoardState` validity and its registered variant before tensor encoding.
 
 #### `ERR-ENV-004`: Illegal Move Execution Error
 - **Summary**: Attempted to push an illegal move to the chess board environment.
@@ -128,15 +136,20 @@ This document provides a comprehensive directory of all error codes used in Auro
 - **Triggers**: Running `MCTS.search()` when `mcts.network` is `None`.
 - **Resolution**: Pass a valid `ChessNetwork` model instance to MCTS before starting search.
 
-#### `ERR-MCT-002`: Search Execution on Terminal Position
-- **Summary**: MCTS expansion requested for a game position that is already terminal (checkmate/stalemate).
-- **Triggers**: Calling search expand on positions where `board.is_game_over()` is `True`.
-- **Resolution**: Check `board.is_game_over()` before initiating MCTS move search.
+#### `ERR-MCT-002`: Invalid Search Execution Limits
+- **Summary**: MCTS received a non-positive depth or simulation limit, or a negative time limit.
+- **Triggers**: Calling search with `depth <= 0`, `num_simulations <= 0`, or `time_limit < 0`.
+- **Resolution**: Supply positive depth and simulation limits and a non-negative time budget. Terminal positions are handled without network inference.
 
 #### `ERR-MCT-003`: Invalid Dirichlet Noise Parameters
 - **Summary**: Dirichlet noise parameter `alpha <= 0` or mixing ratio `epsilon` outside `[0.0, 1.0]`.
 - **Triggers**: Bad MCTS noise configuration during self-play root exploration.
 - **Resolution**: Ensure `dirichlet_alpha > 0` and `0.0 <= dirichlet_epsilon <= 1.0`.
+
+#### `ERR-MCT-004`: Invalid Virtual-Loss Reservation State
+- **Summary**: Parallel leaf scheduling attempted to release a path that had no matching virtual-loss reservation.
+- **Triggers**: An unbalanced reserve/release path in batched MCTS error handling or result application.
+- **Resolution**: Preserve one release for every reserved leaf and inspect the batch failure path before resuming search.
 
 ---
 
@@ -163,7 +176,7 @@ This document provides a comprehensive directory of all error codes used in Auro
 
 #### `ERR-CKP-001`: Atomic Checkpoint Write Error
 - **Summary**: Failed to save model checkpoint file atomically.
-- **Triggers**: Disk full, permissions error, or torch serialization failure during temporary write.
+- **Triggers**: Disk full, permissions error, or torch serialisation failure during temporary write.
 - **Resolution**: Ensure checkpoint directory is writable and sufficient disk space is available.
 
 #### `ERR-CKP-002`: Checkpoint File Not Found
@@ -185,6 +198,11 @@ This document provides a comprehensive directory of all error codes used in Auro
 - **Summary**: Failed to update `best.pt` atomic symlink to promoted model generation.
 - **Triggers**: Missing OS symlink support or filesystem permission restrictions.
 - **Resolution**: Ensure administrative permissions or filesystem symlink support.
+
+#### `ERR-CKP-006`: Checkpoint Schema or Architecture Incompatibility
+- **Summary**: A checkpoint is valid data but cannot be interpreted by the requested model, variant, encoding, action codec, or value semantics.
+- **Triggers**: Attempting to resume a Transformer run from an unversioned residual-CNN checkpoint, or loading a checkpoint whose recorded semantic identifiers differ from the active runtime.
+- **Resolution**: Use a matching versioned checkpoint, start a new Transformer run, or perform an explicit offline distillation or supported data migration. Never reinterpret incompatible weights silently.
 
 ---
 
@@ -214,8 +232,8 @@ This document provides a comprehensive directory of all error codes used in Auro
 
 ### Inference & UCI Errors (`ERR-INF-xxx`)
 
-#### `ERR-INF-001`: Inference Engine Initialization Failure
-- **Summary**: InferenceEngine failed to initialize neural network weights or compute device.
+#### `ERR-INF-001`: Inference Engine Initialisation Failure
+- **Summary**: InferenceEngine failed to initialise neural network weights or compute device.
 - **Triggers**: Missing model checkpoint file at configured path or corrupted weights file.
 - **Resolution**: Point `model_path` to a valid checkpoint file (e.g. `models/best.pt`).
 
@@ -228,6 +246,26 @@ This document provides a comprehensive directory of all error codes used in Auro
 - **Summary**: Called `evaluate_board()` or `get_best_move()` on a game-over position.
 - **Triggers**: Running search after game has already finished.
 - **Resolution**: Verify `not board.is_game_over()` before requesting move evaluation.
+
+#### `ERR-INF-004`: Inference Queue Backpressure
+- **Summary**: A bounded inference queue rejected a request because its configured capacity was reached.
+- **Triggers**: Non-blocking submission to a full queue, or a blocking submission whose enqueue timeout elapsed.
+- **Resolution**: Reduce producer concurrency, increase bounded queue capacity, or allow submissions to wait within a suitable deadline.
+
+#### `ERR-INF-005`: Inference Request Deadline Exceeded
+- **Summary**: A request's monotonic deadline elapsed before a usable inference result could be delivered.
+- **Triggers**: Queue delay, batching delay, or evaluator latency exceeding the request budget.
+- **Resolution**: Increase the request budget, lower batching delay, reduce workload, or use a faster runtime profile.
+
+#### `ERR-INF-006`: Inference Batcher Closed
+- **Summary**: The inference batcher is closed and cannot accept or retain the requested work.
+- **Triggers**: Submitting after shutdown, or closing with cancellation while requests remain pending.
+- **Resolution**: Submit only while the service is running, or construct a new batcher after a completed shutdown.
+
+#### `ERR-INF-007`: Inference Evaluator Contract Violation
+- **Summary**: The evaluator returned a result count different from its input request count.
+- **Triggers**: A batch evaluator drops, duplicates, or reorders work without returning one result per request.
+- **Resolution**: Repair the evaluator to return exactly one ordered result for each submitted payload.
 
 ---
 
@@ -252,15 +290,25 @@ This document provides a comprehensive directory of all error codes used in Auro
 
 ### Distributed Protocol Errors (`ERR-DIS-xxx`)
 
-#### `ERR-DIS-001`: Distributed Worker Payload Serialization Error
-- **Summary**: Failed to serialize or deserialize message payload across distributed worker protocol.
-- **Triggers**: Protocol buffer or message JSON serialization failure.
+#### `ERR-DIS-001`: Distributed Worker Payload Serialisation Error
+- **Summary**: Failed to serialise or deserialise message payload across distributed worker protocol.
+- **Triggers**: Protocol buffer or message JSON serialisation failure.
 - **Resolution**: Ensure worker and master processes use identical AuroraChess software versions.
 
 #### `ERR-DIS-002`: Distributed Worker Communication Timeout
 - **Summary**: Master node lost communication with distributed worker process.
 - **Triggers**: Worker process crash, network partition, or unhandled worker exception.
 - **Resolution**: Check network connectivity and inspect remote worker logs.
+
+#### `ERR-DIS-003`: Distributed Worker Generator Missing
+- **Summary**: A worker was asked to generate games without an attached self-play generator.
+- **Triggers**: Constructing `LocalWorker` without a `game_generator` callback and calling `generate_games()`.
+- **Resolution**: Attach a compatible self-play game generator before accepting work.
+
+#### `ERR-DIS-004`: PyTorch Distributed Runtime Unavailable
+- **Summary**: Distributed execution was enabled but the installed PyTorch runtime cannot initialise a process group.
+- **Triggers**: `torch.distributed` is unavailable or the selected backend is unsupported by the runtime.
+- **Resolution**: Install a distributed-capable PyTorch build, choose a supported backend, or disable distributed execution.
 
 ---
 
@@ -275,3 +323,25 @@ This document provides a comprehensive directory of all error codes used in Auro
 - **Summary**: User entered an invalid algebraic or coordinate move string in interactive CLI/GUI play.
 - **Triggers**: Typing invalid SAN (e.g. `e9`) or illegal move (e.g. `e2e5` through pawn).
 - **Resolution**: Enter valid moves in Standard Algebraic Notation (SAN) or UCI coordinate notation.
+
+### Training reliability additions
+
+#### `ERR-CKP-007`: Training Snapshot Integrity Failure
+
+- **Cause**: A training manifest has an incompatible rank count or a checkpoint/replay snapshot does not match its recorded SHA-256 digest.
+- **Resolution**: Restore the complete committed snapshot and resume with the original rank count. Older Transformer checkpoints without a manifest remain readable, with replay provenance marked unverified when absent.
+
+#### `ERR-TRN-005`: Controller Teacher Validation Required
+
+- **Cause**: Reinforcement mode was selected without a teacher-validated controller state in the resumable checkpoint.
+- **Resolution**: Run teacher mode and pass the held-out controller validation before selecting reinforcement mode.
+
+#### `ERR-INF-008`: External UCI Transaction Failure
+
+- **Cause**: An external engine exits or exceeds its startup, readiness or search transaction deadline.
+- **Resolution**: Inspect the external executable and timeout settings. The client terminates and reaps failed processes.
+
+#### `ERR-DIS-005`: Distributed Phase Failure
+
+- **Cause**: One rank fails a coordinated publication or controller-training operation.
+- **Resolution**: Inspect the failing rank's log and restart from the last committed generation. Peer ranks receive the failure before entering another collective.

@@ -11,8 +11,9 @@ This document serves as the standard operational guide and repository rulebook f
 AuroraChess is structured into modular subsystems:
 
 - **`aurorachess/config/`**: Configuration management (`AuroraChessConfig`, `ModelConfig`, `MCTSConfig`, `TrainingConfig`), device allocation (`DeviceManager`), and YAML parsing (`config.yaml`).
-- **`aurorachess/environment/`**: Chess board wrapper, state encoding (18-plane 8x8 representation), move encoding/decoding (4672 action space), and move validation using `python-chess`.
-- **`aurorachess/model/`**: PyTorch dual-headed residual neural network predicting move policy ($\mathbf{p}$) and position value ($v$).
+- **`aurorachess/rules/`**: Independently authored board state, legal moves, variants, notation, PGN and external UCI-process client.
+- **`aurorachess/environment/`**: Structured position encoding and stable move encoding/decoding for the registered action spaces.
+- **`aurorachess/model/`**: PyTorch spatial Transformer predicting move policy ($\mathbf{p}$) and position value ($v$).
 - **`aurorachess/mcts/`**: Monte Carlo Tree Search algorithm featuring PUCT selection, Dirichlet noise injection, and tree reuse.
 - **`aurorachess/self_play/`**: Self-play game generation and replay buffer management.
 - **`aurorachess/training/`**: AlphaZero training loop, policy/value loss computation, and learning rate scheduling.
@@ -30,7 +31,7 @@ AuroraChess is structured into modular subsystems:
   - **Run Tests**: `venv/bin/pytest`
   - **Run Type Checker**: `venv/bin/mypy aurorachess`
   - **CLI Execution**: `venv/bin/aurorachess`
-- **Dependencies**: Managed via `pyproject.toml` (`torch>=2.0`, `chess>=1.9`, `pyyaml>=6.0`, `pytest`).
+- **Dependencies**: Managed via `pyproject.toml` (`torch>=2.0`, `pyyaml>=6.0`; pinned pytest and mypy development gates).
 
 ---
 
@@ -73,10 +74,10 @@ All code in AuroraChess MUST strictly adhere to the design language and formatti
    - All executable CLI interfaces, tools, and user-facing startup logs MUST display the canonical program banner:
      ```
      ====================================================================
-     AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora
+     AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI
      ====================================================================
      ```
-   - Description tagline: *"AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora"*.
+   - Description tagline: *"AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI"*.
 
 2. **Tab Indentation & Code Layout**:
    - **Tab Indentation**: Use tab indentation (`\t`) per nesting level across Python files.
@@ -102,7 +103,7 @@ All code in AuroraChess MUST strictly adhere to the design language and formatti
    - **Lazy Imports**: Heavy sub-modules (e.g., `torch`, `InferenceEngine`, `TrainingPipeline`) MUST be lazily imported inside command handlers or function scopes to maintain fast startup speed.
    - **Structured Errors**: Exceptions caught or raised must output structured messages using `[ERR-XXX-YYY]` tags and provide `message`, `code`, `details`, and `resolution`.
    - **Graceful Interruption**: Handle `KeyboardInterrupt` explicitly with clean exit messages (e.g., `"\n<Task> interrupted by user. Goodbye!"`).
-   - **Immutability & State Isolation**: Deep-copy `chess.Board` instances (`board.copy()`) during search pathways.
+   - **Immutability & State Isolation**: Copy `BoardState` instances (`board.copy()`) during search pathways.
    - **Tensor Safety**: Enforce explicit tensor shape checks, `torch.float32` dtype, and device allocation via `DeviceManager`.
 
 ---

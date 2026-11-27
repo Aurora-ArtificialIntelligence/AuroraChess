@@ -1,0 +1,1395 @@
+{
+  "platform": "Linux-7.2.2-arch1-1-x86_64-with-glibc2.44",
+  "torch": "2.13.0+cu130",
+  "device": "cuda",
+  "cpu_threads": 1,
+  "cuda": "13.0",
+  "rocm": null,
+  "warmups": 3,
+  "trials": 5,
+  "settings": {
+    "baseline": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 1,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 1
+        },
+        "training": {
+          "batch_size": 2,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/baseline/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.84302778489155,
+          "gradient_steps_per_second": 146.60844454427297,
+          "generation_seconds": 0.8587550749998627,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.65358688480947,
+          "gradient_steps_per_second": 134.91645652393052,
+          "generation_seconds": 0.8686630780002815,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.9362564366758,
+          "gradient_steps_per_second": 140.47939859278168,
+          "generation_seconds": 0.8563298819999545,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.606496271866128,
+          "gradient_steps_per_second": 145.88993938983802,
+          "generation_seconds": 0.8697205349999422,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 20.067987179865185,
+          "gradient_steps_per_second": 137.76328155828193,
+          "generation_seconds": 0.8505905350002649,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        }
+      ],
+      "median": {
+        "positions_per_second": 19.84302778489155,
+        "gradient_steps_per_second": 140.47939859278168,
+        "generation_seconds": 0.8587550749998627,
+        "policy_storage_bytes": 192,
+        "peak_device_bytes": 17721344
+      }
+    },
+    "concurrent-2": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 1,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 2
+        },
+        "training": {
+          "batch_size": 2,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/concurrent-2/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 22.978914757499364,
+          "gradient_steps_per_second": 137.14973500382615,
+          "generation_seconds": 0.7513658469997608,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 8,
+            "active_searches": 2.0,
+            "average_leaves_per_forward": 2.0,
+            "duration_seconds": 0.5676148470010958,
+            "selection_seconds": 0.295399,
+            "board_encoding_seconds": 0.020038,
+            "legal_move_preparation_seconds": 0.140617,
+            "host_to_device_seconds": 0.008169,
+            "inference_seconds": 0.086901,
+            "device_to_host_seconds": 0.002219,
+            "expansion_seconds": 0.0011560000000000001,
+            "backpropagation_seconds": 8.7e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.466
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 23.412614562798733,
+          "gradient_steps_per_second": 144.66634010676682,
+          "generation_seconds": 0.7354412900003808,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 8,
+            "active_searches": 2.0,
+            "average_leaves_per_forward": 2.0,
+            "duration_seconds": 0.5549109860012322,
+            "selection_seconds": 0.294475,
+            "board_encoding_seconds": 0.016597999999999998,
+            "legal_move_preparation_seconds": 0.140041,
+            "host_to_device_seconds": 0.007605,
+            "inference_seconds": 0.08087499999999999,
+            "device_to_host_seconds": 0.002047,
+            "expansion_seconds": 0.0011580000000000002,
+            "backpropagation_seconds": 8.199999999999999e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.466
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 23.00122006807945,
+          "gradient_steps_per_second": 137.17670451394457,
+          "generation_seconds": 0.7521275339995555,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 8,
+            "active_searches": 2.0,
+            "average_leaves_per_forward": 2.0,
+            "duration_seconds": 0.5667440489978617,
+            "selection_seconds": 0.295919,
+            "board_encoding_seconds": 0.017869,
+            "legal_move_preparation_seconds": 0.140347,
+            "host_to_device_seconds": 0.008273,
+            "inference_seconds": 0.08720199999999999,
+            "device_to_host_seconds": 0.002294,
+            "expansion_seconds": 0.001265,
+            "backpropagation_seconds": 9.300000000000001e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.466
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 22.990796568616197,
+          "gradient_steps_per_second": 133.9299376350135,
+          "generation_seconds": 0.7512899919993288,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 8,
+            "active_searches": 2.0,
+            "average_leaves_per_forward": 2.0,
+            "duration_seconds": 0.5668177499992453,
+            "selection_seconds": 0.296199,
+            "board_encoding_seconds": 0.017811,
+            "legal_move_preparation_seconds": 0.1407,
+            "host_to_device_seconds": 0.008242,
+            "inference_seconds": 0.08729400000000001,
+            "device_to_host_seconds": 0.002262,
+            "expansion_seconds": 0.001216,
+            "backpropagation_seconds": 9.599999999999999e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.466
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 23.325417881927375,
+          "gradient_steps_per_second": 144.70193228559376,
+          "generation_seconds": 0.7389107140006672,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 8,
+            "active_searches": 2.0,
+            "average_leaves_per_forward": 2.0,
+            "duration_seconds": 0.5572158349996243,
+            "selection_seconds": 0.295141,
+            "board_encoding_seconds": 0.01688,
+            "legal_move_preparation_seconds": 0.14035999999999998,
+            "host_to_device_seconds": 0.0077009999999999995,
+            "inference_seconds": 0.081568,
+            "device_to_host_seconds": 0.002111,
+            "expansion_seconds": 0.00116,
+            "backpropagation_seconds": 8.4e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.466
+          }
+        }
+      ],
+      "median": {
+        "positions_per_second": 23.00122006807945,
+        "gradient_steps_per_second": 137.17670451394457,
+        "generation_seconds": 0.7512899919993288,
+        "policy_storage_bytes": 192,
+        "peak_device_bytes": 17721344
+      }
+    },
+    "concurrent-4": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 1,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 4
+        },
+        "training": {
+          "batch_size": 2,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/concurrent-4/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.17645583888622,
+          "gradient_steps_per_second": 141.4706646608459,
+          "generation_seconds": 0.6886840730003314,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 4,
+            "active_searches": 4.0,
+            "average_leaves_per_forward": 4.0,
+            "duration_seconds": 0.513119294999342,
+            "selection_seconds": 0.292542,
+            "board_encoding_seconds": 0.016601,
+            "legal_move_preparation_seconds": 0.140566,
+            "host_to_device_seconds": 0.004718,
+            "inference_seconds": 0.046494999999999995,
+            "device_to_host_seconds": 0.001179,
+            "expansion_seconds": 0.001055,
+            "backpropagation_seconds": 7.000000000000001e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.524
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.610045243205988,
+          "gradient_steps_per_second": 143.1687598897774,
+          "generation_seconds": 0.6777340589997038,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 4,
+            "active_searches": 4.0,
+            "average_leaves_per_forward": 4.0,
+            "duration_seconds": 0.5001783480001905,
+            "selection_seconds": 0.28838,
+            "board_encoding_seconds": 0.014098000000000001,
+            "legal_move_preparation_seconds": 0.13838599999999998,
+            "host_to_device_seconds": 0.004246000000000001,
+            "inference_seconds": 0.04402400000000001,
+            "device_to_host_seconds": 0.001084,
+            "expansion_seconds": 0.001023,
+            "backpropagation_seconds": 5.6999999999999996e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.524
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.756949124666228,
+          "gradient_steps_per_second": 140.05696396860836,
+          "generation_seconds": 0.6753569310003513,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 4,
+            "active_searches": 4.0,
+            "average_leaves_per_forward": 4.0,
+            "duration_seconds": 0.5002755259993137,
+            "selection_seconds": 0.28643,
+            "board_encoding_seconds": 0.0146,
+            "legal_move_preparation_seconds": 0.136962,
+            "host_to_device_seconds": 0.004475,
+            "inference_seconds": 0.045906999999999996,
+            "device_to_host_seconds": 0.001168,
+            "expansion_seconds": 0.001075,
+            "backpropagation_seconds": 6.5e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.524
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.669592071250996,
+          "gradient_steps_per_second": 146.28097979629783,
+          "generation_seconds": 0.6765465779999431,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 4,
+            "active_searches": 4.0,
+            "average_leaves_per_forward": 4.0,
+            "duration_seconds": 0.5019425389991738,
+            "selection_seconds": 0.287893,
+            "board_encoding_seconds": 0.014644999999999998,
+            "legal_move_preparation_seconds": 0.137491,
+            "host_to_device_seconds": 0.004353,
+            "inference_seconds": 0.045859000000000004,
+            "device_to_host_seconds": 0.0011750000000000003,
+            "expansion_seconds": 0.0010530000000000001,
+            "backpropagation_seconds": 7.3e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.524
+          }
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.935346814572394,
+          "gradient_steps_per_second": 132.97371478731628,
+          "generation_seconds": 0.673055383999781,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {
+            "search_calls": 4,
+            "active_searches": 4.0,
+            "average_leaves_per_forward": 4.0,
+            "duration_seconds": 0.4959868349997123,
+            "selection_seconds": 0.28598100000000004,
+            "board_encoding_seconds": 0.013810000000000001,
+            "legal_move_preparation_seconds": 0.138697,
+            "host_to_device_seconds": 0.00407,
+            "inference_seconds": 0.042404000000000004,
+            "device_to_host_seconds": 0.0010670000000000002,
+            "expansion_seconds": 0.0009809999999999999,
+            "backpropagation_seconds": 6.5e-05,
+            "accelerator_memory_allocated_mb": 16.398,
+            "accelerator_peak_memory_mb": 16.524
+          }
+        }
+      ],
+      "median": {
+        "positions_per_second": 25.669592071250996,
+        "gradient_steps_per_second": 141.4706646608459,
+        "generation_seconds": 0.6765465779999431,
+        "policy_storage_bytes": 192,
+        "peak_device_bytes": 17721344
+      }
+    },
+    "leaves-2": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 2,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 1
+        },
+        "training": {
+          "batch_size": 2,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/leaves-2/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.913487649797688,
+          "gradient_steps_per_second": 148.0890222313329,
+          "generation_seconds": 0.6697757170004479,
+          "policy_storage_bytes": 384,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.913642769307856,
+          "gradient_steps_per_second": 139.7475063014955,
+          "generation_seconds": 0.6748611550001442,
+          "policy_storage_bytes": 384,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.741557727149306,
+          "gradient_steps_per_second": 136.2502421008914,
+          "generation_seconds": 0.6774331719998372,
+          "policy_storage_bytes": 384,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 25.73273525373702,
+          "gradient_steps_per_second": 122.98828069301554,
+          "generation_seconds": 0.6798721229997682,
+          "policy_storage_bytes": 384,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 26.056990119287292,
+          "gradient_steps_per_second": 133.9671452961288,
+          "generation_seconds": 0.6695061210002677,
+          "policy_storage_bytes": 384,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        }
+      ],
+      "median": {
+        "positions_per_second": 25.913487649797688,
+        "gradient_steps_per_second": 136.2502421008914,
+        "generation_seconds": 0.6748611550001442,
+        "policy_storage_bytes": 384,
+        "peak_device_bytes": 17721344
+      }
+    },
+    "leaves-4": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 4,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 1
+        },
+        "training": {
+          "batch_size": 2,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/leaves-4/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 33.910358133587835,
+          "gradient_steps_per_second": 138.56474841799087,
+          "generation_seconds": 0.5251124610003899,
+          "policy_storage_bytes": 768,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 33.19798356362909,
+          "gradient_steps_per_second": 124.17456895421579,
+          "generation_seconds": 0.5391534479995244,
+          "policy_storage_bytes": 768,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 32.83175818597342,
+          "gradient_steps_per_second": 130.69154746232644,
+          "generation_seconds": 0.5434091979996083,
+          "policy_storage_bytes": 768,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 32.98871112696298,
+          "gradient_steps_per_second": 145.24397338238836,
+          "generation_seconds": 0.5367537419997461,
+          "policy_storage_bytes": 768,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 33.38133701729633,
+          "gradient_steps_per_second": 120.28809359193424,
+          "generation_seconds": 0.5370784890001232,
+          "policy_storage_bytes": 768,
+          "peak_device_bytes": 17721344,
+          "batch_utilisation": {}
+        }
+      ],
+      "median": {
+        "positions_per_second": 33.19798356362909,
+        "gradient_steps_per_second": 130.69154746232644,
+        "generation_seconds": 0.5370784890001232,
+        "policy_storage_bytes": 768,
+        "peak_device_bytes": 17721344
+      }
+    },
+    "gradients-4": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 1,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 1
+        },
+        "training": {
+          "batch_size": 4,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/gradients-4/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.65829006776063,
+          "gradient_steps_per_second": 139.77086244268253,
+          "generation_seconds": 0.8671343280002475,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18046464,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.608105251493704,
+          "gradient_steps_per_second": 122.14377843171613,
+          "generation_seconds": 0.8752297999999428,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18046464,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.329641135091464,
+          "gradient_steps_per_second": 111.62798589422407,
+          "generation_seconds": 0.8885945380006888,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18046464,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.66716811348361,
+          "gradient_steps_per_second": 130.89182984459876,
+          "generation_seconds": 0.8694576160005454,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18046464,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.57215465643506,
+          "gradient_steps_per_second": 128.79602537928335,
+          "generation_seconds": 0.8731231100000514,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18046464,
+          "batch_utilisation": {}
+        }
+      ],
+      "median": {
+        "positions_per_second": 19.608105251493704,
+        "gradient_steps_per_second": 128.79602537928335,
+        "generation_seconds": 0.8731231100000514,
+        "policy_storage_bytes": 192,
+        "peak_device_bytes": 18046464
+      }
+    },
+    "gradients-8": {
+      "configuration": {
+        "model": {
+          "architecture": "aurora_spatial_transformer.v2.control",
+          "position_encoding": "aurora.tokens.v3.control",
+          "action_codec": "aurora.az73.v1",
+          "value_semantics": "side_to_move_outcome.v1",
+          "width": 8,
+          "num_blocks": 1,
+          "num_channels": 8,
+          "num_heads": 2,
+          "ffn_hidden": 16,
+          "dropout": 0.0,
+          "history_length": 8,
+          "input_planes": 20,
+          "policy_output_size": 4672,
+          "value_head_hidden": 256,
+          "policy_head_channels": 32,
+          "value_head_channels": 1
+        },
+        "mcts": {
+          "depth": 64,
+          "num_simulations": 4,
+          "c_puct": 2.0,
+          "dirichlet_alpha": 0.3,
+          "dirichlet_epsilon": 0.25,
+          "temperature_threshold": 30,
+          "temperature": 1.0,
+          "temperature_final": 0.1,
+          "virtual_loss": 3,
+          "leaf_batch_size": 1,
+          "maximum_inference_batch_size": 256,
+          "deterministic": false,
+          "fpu_value": -0.5,
+          "add_noise": true
+        },
+        "self_play": {
+          "max_game_length": 4,
+          "random_position_ratio": 0,
+          "random_position_min_moves": 8,
+          "random_position_max_moves": 24,
+          "num_workers": 12,
+          "inference_batch_size": 1
+        },
+        "training": {
+          "batch_size": 8,
+          "learning_rate": 0.001,
+          "weight_decay": 0.0001,
+          "lr_schedule": "cosine",
+          "lr_step_milestones": [
+            100000,
+            300000,
+            500000
+          ],
+          "lr_step_gamma": 0.1,
+          "lr_cosine_t_max": 500,
+          "max_grad_norm": 1.0,
+          "replay_buffer_size": 500000,
+          "min_buffer_size": 1,
+          "games_per_generation": 4,
+          "training_steps_per_generation": 4,
+          "checkpoint_interval": 50,
+          "use_amp": false,
+          "value_loss_weight": 1.0,
+          "policy_loss_weight": 1.0,
+          "cpu_pin": null,
+          "verbose": true,
+          "variant_weights": {},
+          "seed": 0,
+          "controller_training_mode": "off",
+          "controller_positions_per_generation": 8,
+          "controller_teacher_budgets": [
+            4,
+            16,
+            64
+          ],
+          "controller_training_steps": 8,
+          "controller_phase_seconds": 30.0,
+          "controller_search_seconds": 1.0
+        },
+        "evaluation": {
+          "num_games": 200,
+          "promotion_threshold": 0.55,
+          "depth_per_move": 64,
+          "simulations_per_move": 400,
+          "inference_batch_size": 0,
+          "interval_generations": 100,
+          "stockfish_path": null,
+          "stockfish_elo": 1500,
+          "stockfish_time_limit": 0.5,
+          "stockfish_num_games": 40
+        },
+        "mentor": {
+          "enabled": false,
+          "stockfish_path": null,
+          "fairy_stockfish_path": null,
+          "positions_per_generation": 100,
+          "initial_mentor_ratio": 0.2,
+          "final_mentor_ratio": 0.02,
+          "decay_generations": 300,
+          "analysis_depth": 20,
+          "analysis_time_limit": 0.5,
+          "threads": 12
+        },
+        "difficulty": {
+          "skill_level": 20
+        },
+        "distributed": {
+          "enabled": false,
+          "backend": "auto",
+          "world_size": 1,
+          "rank": 0,
+          "master_addr": "localhost",
+          "master_port": 29500
+        },
+        "checkpoint_dir": "/home/willow/AuroraChess/models",
+        "device": "cuda",
+        "replay_buffer_dir": "/tmp/aurora-benchmark-ibew3ofv/gradients-8/7/replay",
+        "human_games_dir": "/home/willow/AuroraChess/human_games",
+        "log_dir": "/home/willow/AuroraChess/logs"
+      },
+      "trials": [
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.33797695287092,
+          "gradient_steps_per_second": 135.49921603693898,
+          "generation_seconds": 0.881771340999876,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18698240,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.734770141025397,
+          "gradient_steps_per_second": 139.1583584197256,
+          "generation_seconds": 0.8642282959999648,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18698240,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.60512636166468,
+          "gradient_steps_per_second": 133.82089638861837,
+          "generation_seconds": 0.871841874999518,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18698240,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.74218237371527,
+          "gradient_steps_per_second": 139.25489717596668,
+          "generation_seconds": 0.8639161979999699,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18698240,
+          "batch_utilisation": {}
+        },
+        {
+          "initial_model_digest": "9720b73f4282521832f2fdc808364e51e7bf001f85bd579b93d5340b162f5cdc",
+          "positions_per_second": 19.685531145060384,
+          "gradient_steps_per_second": 144.66640812559615,
+          "generation_seconds": 0.8653071830003682,
+          "policy_storage_bytes": 192,
+          "peak_device_bytes": 18698240,
+          "batch_utilisation": {}
+        }
+      ],
+      "median": {
+        "positions_per_second": 19.685531145060384,
+        "gradient_steps_per_second": 139.1583584197256,
+        "generation_seconds": 0.8653071830003682,
+        "policy_storage_bytes": 192,
+        "peak_device_bytes": 18698240
+      }
+    }
+  },
+  "process_peak_host_kib": 1969224
+}

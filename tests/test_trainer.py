@@ -3,9 +3,8 @@
 from __future__ import annotations
 import io
 import torch
-import chess
+from aurorachess import rules as chess
 import pytest
-import chess.pgn
 from torch.optim.lr_scheduler import CosineAnnealingLR, LambdaLR, MultiStepLR
 from aurorachess.model import create_model
 from aurorachess.training.trainer import Trainer
@@ -24,6 +23,8 @@ def test_trainer_train_step():
 	training_config = TrainingConfig(batch_size=2)
 	device_manager = DeviceManager("cpu")
 	trainer = Trainer(model, training_config, device_manager)
+	assert trainer.amp_dtype == torch.float32
+	assert not trainer.use_amp
 	boards = torch.randn(2, 20, 8, 8)
 	policies = torch.zeros(2, MoveEncoder.POLICY_SIZE)
 	policies[:, 0] = 1.0
@@ -71,4 +72,4 @@ def test_human_game_processor():
 	for sample in samples:
 		assert sample.board_tensor.shape == (20, 8, 8)
 		assert sample.policy_target.shape == (MoveEncoder.POLICY_SIZE,)
-		assert sample.value_target in (-10_000.0, 10_000.0)
+		assert sample.value_target in (-1.0, 1.0)

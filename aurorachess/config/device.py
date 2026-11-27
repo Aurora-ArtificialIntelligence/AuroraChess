@@ -6,6 +6,8 @@ import torch
 import logging
 from typing import Optional
 from dataclasses import dataclass
+from aurorachess.runtime import BackendKind, DeterminismPolicy, PrecisionPolicy
+from aurorachess.runtime import RuntimeContext, apply_runtime_policy, resolve_runtime_context
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +15,7 @@ logger = logging.getLogger(__name__)
 # Device Information Data Class
 # -------------------------------------------------------------------------
 
-@dataclass
+@dataclass(frozen=True)
 class DeviceInfo:
 	"""Information about the active compute device."""
 
@@ -51,23 +53,29 @@ class DeviceInfo:
 class DeviceManager:
 	"""Manages compute device detection, selection, and configuration."""
 
-	def __init__(self, device_override: Optional[str] = "cuda") -> None:
+	def __init__(
+		self,
+		device_override: Optional[str] = "cuda",
+		*,
+		allow_fallback: bool = True,
+		precision_policy: Optional[PrecisionPolicy] = None,
+		determinism_policy: Optional[DeterminismPolicy] = None,
+	) -> None:
 		"""Initialise the device manager."""
-		if device_override and str(device_override).lower() != "auto":
-			requested = str(device_override).lower()
-			if requested.startswith("cuda") or requested.startswith("rocm"):
-				if torch.cuda.is_available():
-					self._device = torch.device(device_override)
-				else:
-					logger.warning(
-						"[ERR-DEV-001] DeviceAllocationWarning: Requested GPU device '%s', but PyTorch CUDA/GPU support is not available in this environment. Falling back to CPU execution.",
-						device_override,
-					)
-					self._device = torch.device("cpu")
-			else:
-				self._device = torch.device(device_override)
-		else:
-			self._device = self._detect_best_device()
+		requested = "auto" if device_override is None else device_override
+		self._runtime = resolve_runtime_context(
+			requested,
+			allow_fallback=allow_fallback,
+			precision=precision_policy,
+			determinism=determinism_policy,
+		)
+		self._device = self._runtime.device
+		if self._runtime.fell_back:
+			logger.warning(
+				"[ERR-DEV-001] DeviceAllocationWarning: Requested device '%s' is unavailable: %s Falling back to CPU execution.",
+				self._runtime.requested_device,
+				self._runtime.fallback_reason,
+			)
 		self._info = self._gather_device_info()
 		self._configure_for_device()
 		logger.info(
@@ -85,41 +93,43 @@ class DeviceManager:
 		return self._info
 
 	@property
+	def runtime_context(self) -> RuntimeContext:
+		"""The immutable runtime context used by this device manager."""
+		return self._runtime
+
+	@property
 	def is_gpu(self) -> bool:
 		"""Whether the active device is a GPU (CUDA or ROCm)."""
-		return self._device.type == "cuda"
+		return self._runtime.is_accelerator
 
 	@property
 	def is_rocm(self) -> bool:
 		"""Whether the active device uses AMD ROCm."""
-		return getattr(torch.version, "hip", None) is not None and self.is_gpu
+		return self._runtime.backend == BackendKind.ROCM
 
 	@property
 	def is_cuda(self) -> bool:
 		"""Whether the active device uses NVIDIA CUDA (not ROCm)."""
-		return self.is_gpu and getattr(torch.version, "hip", None) is None
+		return self._runtime.backend == BackendKind.CUDA
 
 	def supports_amp(self) -> bool:
 		"""Whether automatic mixed precision is supported on this device."""
-		return self._info.supports_amp
+		return self._runtime.capabilities.supports_amp
 
-	def get_amp_dtype(self) -> torch.dtype:
-		"""Get the recommended AMP dtype for this device."""
-		if not self.is_gpu:
-			return torch.float32
-		if self._info.supports_bf16:
-			return torch.bfloat16
-		return torch.float16
+	def get_amp_dtype(self, *, training: bool = False) -> torch.dtype:
+		"""Get the policy-selected AMP dtype for inference or training."""
+		return self._runtime.precision.dtype_for(self._runtime.capabilities, training=training)
 
-	def get_amp_enabled(self) -> bool:
-		"""Whether AMP should be enabled by default for this device."""
-		return self.is_gpu and self._info.supports_amp
+	def get_amp_enabled(self, *, training: bool = False) -> bool:
+		"""Whether the selected precision policy enables mixed precision."""
+		return (
+			self._runtime.capabilities.supports_amp
+			and self.get_amp_dtype(training=training) != torch.float32
+		)
 
 	def get_distributed_backend(self) -> str:
 		"""Get the recommended distributed training backend."""
-		if self.is_gpu:
-			return "nccl"
-		return "gloo"
+		return self._runtime.capabilities.distributed_backend
 
 	def optimise_for_inference(self, num_threads: Optional[int] = None) -> None:
 		"""Configure the runtime for optimal inference performance."""
@@ -141,16 +151,6 @@ class DeviceManager:
 		"""Move a tensor or module to the active device."""
 		return tensor_or_module.to(self._device)
 
-	def _detect_best_device(self) -> torch.device:
-		"""Detect the best available compute device."""
-		if torch.cuda.is_available():
-			device = torch.device("cuda")
-			gpu_name = torch.cuda.get_device_name(0)
-			logger.info("GPU detected: %s", gpu_name)
-			return device
-		logger.info("No GPU detected, using CPU")
-		return torch.device("cpu")
-
 	def _gather_device_info(self) -> DeviceInfo:
 		"""Gather detailed information about the active device."""
 		if self._device.type == "cuda":
@@ -167,8 +167,8 @@ class DeviceManager:
 			device_type="cpu",
 			name=f"{cpu_name} ({cpu_count} threads)",
 			backend="cpu",
-			supports_amp=False,
-			supports_bf16=self._check_cpu_bf16_support(),
+			supports_amp=self._runtime.capabilities.supports_amp,
+			supports_bf16=self._runtime.capabilities.supports_bf16,
 		)
 
 	def _gather_gpu_info(self) -> DeviceInfo:
@@ -182,54 +182,29 @@ class DeviceManager:
 			mem_free_mb = mem_free / (1024 * 1024)
 		except Exception:
 			mem_free_mb = None
-		is_rocm = getattr(torch.version, "hip", None) is not None
-		backend = "rocm" if is_rocm else "cuda"
-		supports_bf16 = False
 		compute_cap = None
-		if not is_rocm:
+		if self.is_cuda:
 			cap = torch.cuda.get_device_capability(idx)
 			compute_cap = f"{cap[0]}.{cap[1]}"
-			supports_bf16 = cap[0] >= 8
 		else:
-			compute_cap = torch.cuda.get_device_properties(idx).gcnArchName
-			supports_bf16 = self._check_rocm_bf16_support()
+			compute_cap = getattr(torch.cuda.get_device_properties(idx), "gcnArchName", None)
 		return DeviceInfo(
 			device=self._device,
-			device_type="cuda",
+			device_type=self._runtime.backend.value,
 			name=name,
-			backend=backend,
+			backend=self._runtime.backend.value,
 			memory_total_mb=mem_total_mb,
 			memory_available_mb=mem_free_mb,
-			supports_amp=True,
-			supports_bf16=supports_bf16,
+			supports_amp=self._runtime.capabilities.supports_amp,
+			supports_bf16=self._runtime.capabilities.supports_bf16,
 			compute_capability=compute_cap,
 		)
 
-	def _check_cpu_bf16_support(self) -> bool:
-		"""Check if the CPU supports bfloat16 efficiently."""
-		try:
-			t = torch.tensor([1.0], dtype=torch.bfloat16)
-			_ = t + t
-			return True
-		except Exception:
-			return False
-
-	def _check_rocm_bf16_support(self) -> bool:
-		"""Check if the AMD GPU supports bfloat16."""
-		try:
-			t = torch.tensor([1.0], dtype=torch.bfloat16, device="cuda")
-			_ = t + t
-			return True
-		except Exception:
-			return False
-
 	def _configure_for_device(self) -> None:
 		"""Apply device-specific configuration."""
+		apply_runtime_policy(self._runtime)
 		if self._device.type == "cpu":
 			self.optimise_for_inference()
-		elif self._device.type == "cuda":
-			if torch.cuda.is_available():
-				torch.backends.cudnn.benchmark = True
 
 	def __repr__(self) -> str:
 		return (
@@ -244,6 +219,15 @@ class DeviceManager:
 
 def get_device_manager(
 	device_override: Optional[str] = "cuda",
+	*,
+	allow_fallback: bool = True,
+	precision_policy: Optional[PrecisionPolicy] = None,
+	determinism_policy: Optional[DeterminismPolicy] = None,
 ) -> DeviceManager:
 	"""Create a DeviceManager with CUDA as the default device selection."""
-	return DeviceManager(device_override=device_override)
+	return DeviceManager(
+		device_override=device_override,
+		allow_fallback=allow_fallback,
+		precision_policy=precision_policy,
+		determinism_policy=determinism_policy,
+	)

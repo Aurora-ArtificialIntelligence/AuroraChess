@@ -1,4 +1,4 @@
-"""Tune AuroraChess self-play inference batching for the active CUDA hardware."""
+"""Tune AuroraChess self-play and training batches for the active accelerator."""
 
 from __future__ import annotations
 import os
@@ -19,14 +19,16 @@ from typing import Optional
 from aurorachess.config import DEFAULT_CONFIG_PATH
 from aurorachess.config import AuroraChessConfig
 from aurorachess.config import get_device_manager
+from aurorachess.config.device import DeviceManager
 from aurorachess.evaluation.benchmark import run_benchmarks
+from aurorachess.environment.encoding import PositionEncoder
 from aurorachess.model.network import ChessNetwork
 from aurorachess.training.trainer import Trainer
 
 TUNING_BATCH_SIZES = (1, 8, 16, 32, 48, 64, 96, 128, 160, 192, 224, 256)
 TRAINING_BATCH_SIZES = (64, 96, 128)
 PROGRAM_BANNER = """====================================================================
-AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora
+AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI
 ===================================================================="""
 
 # -------------------------------------------------------------------------
@@ -176,34 +178,38 @@ def update_training_batch_size(config_path: Path, batch_size: int) -> None:
 		return
 	raise RuntimeError("Could not find training.batch_size in config.yaml.")
 
-def tune_gradient_batch_size(config: AuroraChessConfig, device_manager: object) -> tuple[dict[int, float], Optional[int]]:
+def tune_gradient_batch_size(
+	config: AuroraChessConfig,
+	device_manager: DeviceManager,
+) -> tuple[dict[int, float], Optional[int]]:
 	"""Measure full AMP gradient steps and return throughput with the fastest safe batch."""
 	device = device_manager.device
 	measurements: dict[int, float] = {}
 	for batch_size in TRAINING_BATCH_SIZES:
 		try:
-			if device.type == "cuda":
+			if device_manager.is_gpu:
 				torch.cuda.empty_cache()
 				torch.cuda.reset_peak_memory_stats(device)
 			training_config = replace(config.training, batch_size=batch_size)
 			model = ChessNetwork(config.model).to(device)
 			trainer = Trainer(model, training_config, device_manager)
-			boards = torch.randn((batch_size, config.model.input_planes, 8, 8), dtype=torch.float32)
+			board = PositionEncoder().variant.create_board()
+			boards = PositionEncoder().encode_batch([board] * batch_size)
 			policies = torch.zeros((batch_size, config.model.policy_output_size), dtype=torch.float32)
 			policies[:, 0] = 1.0
 			values = torch.zeros(batch_size, dtype=torch.float32)
 			for _ in range(3):
 				trainer.train_step((boards, policies, values), sync_metrics=False)
-			if device.type == "cuda":
+			if device_manager.is_gpu:
 				torch.cuda.synchronize(device)
 			started = time.perf_counter()
 			for _ in range(8):
 				trainer.train_step((boards, policies, values), sync_metrics=False)
-			if device.type == "cuda":
+			if device_manager.is_gpu:
 				torch.cuda.synchronize(device)
 			measurements[batch_size] = 8 / max(1e-6, time.perf_counter() - started)
 		except torch.OutOfMemoryError:
-			if device.type == "cuda":
+			if device_manager.is_gpu:
 				torch.cuda.empty_cache()
 			continue
 		finally:
@@ -211,7 +217,7 @@ def tune_gradient_batch_size(config: AuroraChessConfig, device_manager: object) 
 				del trainer
 			if "model" in locals():
 				del model
-	best_batch_size = max(measurements, key=measurements.get) if measurements else None
+	best_batch_size = max(measurements, key=lambda batch_size: measurements[batch_size]) if measurements else None
 	return measurements, best_batch_size
 
 def wait_for_keypress() -> None:
@@ -245,32 +251,33 @@ def print_results(result: TuningResult) -> None:
 			f"({values})"
 		)
 	if result.out_of_memory_batch_size is not None:
-		print(f"  Batch {result.out_of_memory_batch_size}: CUDA out of memory")
+		print(f"  Batch {result.out_of_memory_batch_size}: accelerator out of memory")
 	print(
 		f"\nSelected batch size: {result.best_batch_size} "
 		f"({result.gain_percent:+.1f}% compared with batch 1)."
 	)
 
 def run_training_benchmark(show_banner: bool = True) -> int:
-	"""Run normal CUDA self-play benchmark profiling and persist the result."""
+	"""Run the normal accelerator benchmark and persist measured batch choices."""
 	if show_banner:
 		print(PROGRAM_BANNER)
-	print("\nProfiling Standard self-play with the active AuroraChess MCTS workload.")
+	print("\nProfiling Standard self-play with a bounded tuning workload and the configured MCTS batching policy.")
 	print(f"Testing concurrent-game widths: {', '.join(str(size) for size in TUNING_BATCH_SIZES)}.")
 	status = 1
 	try:
 		config = AuroraChessConfig.load(DEFAULT_CONFIG_PATH)
 		device_manager = get_device_manager(config.device)
 		device = device_manager.device
-		if device.type != "cuda":
-			print("CUDA is unavailable. No configuration changes were made.")
+		if not device_manager.is_gpu:
+			print("No CUDA or ROCm accelerator is available. No configuration changes were made.")
 		else:
 			benchmark_results = run_benchmarks(
 				model_path=None,
 				device=config.device,
 				num_evals=max(TUNING_BATCH_SIZES),
-				num_simulations=config.mcts.num_simulations,
+				num_simulations=int(config.mcts.num_simulations or 400),
 				batch_sizes=TUNING_BATCH_SIZES,
+				mcts_config=config.mcts,
 			)
 			result = tuning_result_from_batch_profiles(benchmark_results["batch_profiles"])
 			print_results(result)
@@ -278,7 +285,7 @@ def run_training_benchmark(show_banner: bool = True) -> int:
 			print(f"Updated {DEFAULT_CONFIG_PATH} self_play.inference_batch_size to {result.best_batch_size}.")
 			gradient_measurements, best_gradient_batch = tune_gradient_batch_size(config, device_manager)
 			if best_gradient_batch is None:
-				print("No gradient batch size completed without CUDA out-of-memory.")
+				print("No gradient batch size completed without accelerator out-of-memory.")
 			else:
 				for batch_size, steps_per_second in sorted(gradient_measurements.items()):
 					print(f"  Gradient batch {batch_size:4d}: {steps_per_second:.2f} steps/s")
@@ -297,7 +304,7 @@ def run_training_benchmark(show_banner: bool = True) -> int:
 	return status
 
 def main() -> int:
-	"""Run the standalone CUDA self-play batch-size profiler."""
+	"""Run the standalone accelerator batch-size profiler."""
 	return run_training_benchmark()
 
 if __name__ == "__main__":

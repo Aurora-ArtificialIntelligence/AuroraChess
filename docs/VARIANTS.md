@@ -1,6 +1,6 @@
 # AuroraChess Variant Support
 
-AuroraChess uses the Lichess rulesets implemented by `python-chess`. The canonical identifiers below are defined once in `aurorachess/variants.py`; aliases are accepted at the CLI and resolve to these identifiers. Each built-in model owns its checkpoint, metadata, and replay-buffer state.
+AuroraChess implements the documented variant rules in its independently authored `aurorachess.rules` subsystem. Canonical identifiers are defined once in `aurorachess/variants.py`; aliases resolve there, and each built-in model owns isolated checkpoints and replay state.
 
 | Canonical name | Aliases | Initial position and rules | Win and draw handling | Model adaptation |
 | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ AuroraChess uses the Lichess rulesets implemented by `python-chess`. The canonic
 
 The default model root is `~/AuroraChess/models/`. Standard resolves to `~/AuroraChess/models/standard/`; other built-ins resolve to `~/AuroraChess/models/variants/<canonical-name>/`; user models resolve only after built-ins to `~/AuroraChess/models/custom/<name>/`. `aurorachess train --variant all` schedules only built-ins and uses the central registry weights (or `training.variant_weights` in configuration). The default weights are deliberately descending in priority order and give Standard a majority.
 
-Stockfish mentorship and the challenger evaluation/promotion match are instantiated only for Standard and Chess960. All other variants explicitly bypass them regardless of `config.yaml`; this avoids accidentally treating Stockfish as a fairy-chess engine.
+Challenger evaluation and promotion matches apply to every built-in variant. When mentorship is enabled, Standard and Chess960 use the configured Stockfish process; supported non-standard variants use the separately configured Fairy-Stockfish process and its matching `UCI_Variant` value. If the required executable is unavailable, mentorship is disabled for that run without disabling the variant's model-versus-model evaluation.
 
 Custom models never self-play. Run `aurorachess train --variant my-model --games-folder /path/to/pgns`; completed PGNs are converted to supervised policy/value samples and trained in `~/AuroraChess/models/custom/my-model/`.
 

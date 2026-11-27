@@ -1,11 +1,12 @@
 """Tests for registry-driven AuroraChess variant support."""
 
 from __future__ import annotations
-import chess
+from aurorachess import rules as chess
 import torch
 import pytest
 from aurorachess.variants import ModelStore, built_in_variants, choose_training_variant, get_variant
 from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.environment.encoding import EncodedPosition, PositionEncoder
 from aurorachess.training.monitor import TrainingMonitor
 from aurorachess.config import AuroraChessConfig
 from aurorachess.training.pipeline import TrainingPipeline
@@ -62,8 +63,8 @@ def test_dashboard_tracks_current_generation_variant():
 	assert monitor.stats.generation == 7
 	assert monitor.stats.variant == "crazyhouse"
 
-def test_non_stockfish_variant_uses_its_own_model_shape_and_disables_evaluation(tmp_path):
-	"""Fairy training never starts Stockfish mentorship or evaluation services."""
+def test_fairy_variant_uses_its_own_model_shape_and_evaluation(tmp_path):
+	"""Fairy training isolates its model shape and keeps model-versus-model evaluation."""
 	config = AuroraChessConfig()
 	config.model.num_blocks = 1
 	config.model.num_channels = 8
@@ -73,7 +74,7 @@ def test_non_stockfish_variant_uses_its_own_model_shape_and_disables_evaluation(
 	assert pipeline.champion_model.config.input_planes == 32
 	assert pipeline.champion_model.config.policy_output_size == 4992
 	assert pipeline.mentor is None
-	assert pipeline.evaluator is None
+	assert pipeline.evaluator is not None
 
 def test_custom_model_trains_from_pgn_without_self_play(tmp_path):
 	"""Custom models load supervised PGNs and never create a self-play worker."""
@@ -133,10 +134,11 @@ def test_variant_self_play_uses_the_registered_action_space():
 	model = ChessNetwork(ModelConfig(num_blocks=1, num_channels=8, input_planes=32, policy_output_size=4992))
 	worker = SelfPlayWorker(
 		model, MCTSConfig(depth=1, num_simulations=1), SelfPlayConfig(max_game_length=1),
-		BoardEncoder(variant), MoveEncoder(variant), torch.device("cpu"), variant,
+		PositionEncoder(variant), MoveEncoder(variant), torch.device("cpu"), variant,
 	)
 	record = worker.play_game()
-	assert record.samples[0].board_tensor.shape == (32, 8, 8)
+	assert isinstance(record.samples[0].board_tensor, EncodedPosition)
+	assert record.samples[0].board_tensor.pocket_counts.shape == (2, 5)
 	assert record.samples[0].policy_target.shape == (4992,)
 
 def test_registered_variants_support_a_batched_mcts_search():
@@ -151,7 +153,7 @@ def test_registered_variants_support_a_batched_mcts_search():
 		mcts = MCTS(
 			model,
 			MCTSConfig(num_simulations=1, add_noise=False),
-			BoardEncoder(variant),
+			PositionEncoder(variant),
 			MoveEncoder(variant),
 			torch.device("cpu"),
 		)
@@ -161,3 +163,13 @@ def test_registered_variants_support_a_batched_mcts_search():
 		for board, visit_distribution in zip(boards, visit_distributions):
 			assert visit_distribution
 			assert all(move in board.legal_moves for move in visit_distribution)
+
+def test_every_registered_starting_move_round_trips_through_its_action_codec() -> None:
+	"""No legal starting action is lost by a variant-specific policy layout."""
+	for variant in built_in_variants():
+		board = variant.create_board()
+		encoder = MoveEncoder(variant)
+		for move in board.legal_moves:
+			index = encoder.encode(move, board)
+			assert 0 <= index < variant.policy_size
+			assert encoder.decode(index, board) == move

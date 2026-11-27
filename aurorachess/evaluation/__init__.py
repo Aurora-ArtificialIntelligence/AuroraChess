@@ -1,7 +1,6 @@
-"""
-Evaluation and Elo tracking modules.
-"""
+"""Evaluation and Elo tracking modules for AuroraChess."""
 
+from __future__ import annotations
 from aurorachess.evaluation.elo import EloTracker
 from aurorachess.evaluation.evaluator import ModelEvaluator, MatchResult
 from aurorachess.score import (

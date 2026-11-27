@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 import sys
-import chess
+from aurorachess import rules as chess
 import logging
 import argparse
 from pathlib import Path
 from typing import Optional, Any
 from aurorachess.cli.gui import TerminalChessGUI
 from aurorachess.cli.display import BoardDisplay
+from aurorachess.errors import AuroraChessError
 from aurorachess.logging import LoggingSession, configure_logging, log_event
 
 logger = logging.getLogger(__name__)
@@ -34,34 +35,65 @@ def setup_logging(
 	)
 
 def load_engine(model_path: str, device: str, difficulty: int = 20, depth: int = 15,
-				variant: str = "standard") -> Any:
+				variant: str = "standard", stored_custom_name: Optional[str] = None) -> Any:
 	"""Lazy load the InferenceEngine to keep CLI startup fast."""
 	try:
 		from aurorachess.inference.engine import InferenceEngine
-		if not Path(model_path).exists() and model_path != "mock":
-			print(f"[ERR-INF-001] InferenceWarning: Model file not found at {model_path}.")
-			print("Running with untrained weights if initialisation continues.")
+		if stored_custom_name is not None and model_path != "mock":
+			from aurorachess.checkpoints.manager import CheckpointManager
+			checkpoint = CheckpointManager.load_weights_only(Path(model_path).expanduser())
+			if not isinstance(checkpoint, dict):
+				raise TypeError("Custom checkpoint root is not a dictionary.")
+			extra = checkpoint.get("extra")
+			if not isinstance(extra, dict):
+				raise TypeError("Custom checkpoint extra metadata is not a dictionary.")
+			stored_variant = extra.get("variant")
+			if stored_variant != stored_custom_name:
+				raise ValueError(
+					f"Custom checkpoint identifies model {stored_variant!r}, expected {stored_custom_name!r}."
+				)
+			adapted_checkpoint = dict(checkpoint)
+			adapted_checkpoint["extra"] = {**extra, "variant": variant}
+			return InferenceEngine.from_checkpoint(
+				adapted_checkpoint,
+				device=device,
+				skill_level=difficulty,
+				depth=depth,
+				variant=variant,
+			)
 		return InferenceEngine(model_path=model_path, device=device, skill_level=difficulty, depth=depth, variant=variant)
+	except AuroraChessError as error:
+		log_event(
+			logger,
+			logging.ERROR,
+			"cli.engine_load_failed",
+			"The requested inference checkpoint could not be loaded.",
+			error_code=error.code,
+			model_path=model_path,
+			device=device,
+		)
+		print(error)
+		sys.exit(1)
 	except ImportError as e:
 		from aurorachess.errors import CLIError
-		err = CLIError(
+		cli_error = CLIError(
 			message="Could not import AuroraChess InferenceEngine.",
 			code="ERR-CLI-001",
 			details=f"Import failed with exception: {e}",
 			resolution="Ensure aurorachess package is installed in your python environment.",
 		)
-		print(err)
+		print(cli_error)
 		sys.exit(1)
-	except Exception as e:
+	except (OSError, RuntimeError, TypeError, ValueError) as e:
 		from aurorachess.errors import InferenceError
-		err = InferenceError(
+		inference_error = InferenceError(
 			message=f"Error initialising inference engine from model path '{model_path}'.",
 			code="ERR-INF-001",
 			details=f"Initialisation encountered exception: {e}",
 			context={"model_path": model_path, "device": device, "difficulty": difficulty},
 			resolution="Verify model file path and availability of requested compute device.",
 		)
-		print(err)
+		print(inference_error)
 		sys.exit(1)
 
 def handle_train(args: argparse.Namespace) -> None:
@@ -73,6 +105,7 @@ def handle_train(args: argparse.Namespace) -> None:
 		from aurorachess.config import AuroraChessConfig
 		config = AuroraChessConfig.load(args.config)
 		verbose = not getattr(args, "quiet", False)
+		pipeline: Any
 		if args.variant == "all":
 			if args.games_folder:
 				print("[ERR-CLI-002] --games-folder is only valid for one custom model, not --variant all.")
@@ -97,17 +130,32 @@ def handle_train(args: argparse.Namespace) -> None:
 
 def handle_play(args: argparse.Namespace) -> None:
 	"""Handle the 'play' command."""
-	from aurorachess.variants import ModelStore
-	model_path = args.model or str(ModelStore().resolve(args.variant).best_checkpoint)
-	engine = load_engine(model_path, args.device, args.difficulty, depth=getattr(args, 'depth', 15), variant=args.variant)
+	from aurorachess.variants import ModelStore, get_variant
+	model_location = ModelStore().resolve(args.variant)
+	rules_variant = model_location.variant or get_variant("standard")
+	model_path = args.model or str(model_location.best_checkpoint)
+	engine = load_engine(
+		model_path,
+		args.device,
+		args.difficulty,
+		depth=getattr(args, 'depth', 15),
+		variant=rules_variant.name,
+		stored_custom_name=model_location.name if model_location.is_custom else None,
+	)
 	display = BoardDisplay()
 	verbose = getattr(args, 'verbose', False)
-	gui = TerminalChessGUI(engine, display, verbose=verbose, variant=args.variant)
+	reasoning = "live" if verbose else getattr(args, "reasoning", "off")
+	diagnostics = getattr(args, "diagnostics", False)
+	gui = TerminalChessGUI(engine, display, verbose=verbose, reasoning=reasoning, variant=rules_variant, diagnostics=diagnostics)
 	player_colour = chess.WHITE if args.colour.lower() == 'white' else chess.BLACK
 	try:
-		gui.play(player_colour=player_colour, difficulty=args.difficulty, verbose=verbose)
+		gui.play(player_colour=player_colour, difficulty=args.difficulty, verbose=verbose, reasoning=reasoning, diagnostics=diagnostics)
 	except KeyboardInterrupt:
 		print("\nGame interrupted by user. Goodbye!")
+	finally:
+		close = getattr(engine, "close", None)
+		if close is not None:
+			close()
 
 def handle_uci(args: argparse.Namespace) -> None:
 	"""Handle the 'uci' command."""
@@ -122,45 +170,73 @@ def handle_uci(args: argparse.Namespace) -> None:
 def handle_analyse(args: argparse.Namespace) -> None:
 	"""Handle the 'analyse' command."""
 	target_depth = getattr(args, 'depth', 15)
-	engine = load_engine(args.model, args.device, depth=target_depth)
+	variant = getattr(args, "variant", "standard")
+	reasoning = getattr(args, "reasoning", "off")
+	engine = load_engine(args.model, args.device, depth=target_depth, variant=variant)
 	if getattr(args, 'simulations', None) is not None:
 		engine.mcts.config.num_simulations = args.simulations
 	try:
-		print(f"Analysing position: {args.fen}")
-		board = chess.Board(args.fen)
-		eval_result = engine.evaluate_board(board)
-		display = BoardDisplay()
-		print("\n" + display.render_board(board))
-		print("\nAnalysis:")
-		print(display.render_search_info(eval_result))
+		board = engine.variant.create_board()
+		board.set_fen(args.fen)
 	except ValueError:
 		print(f"Error: Invalid FEN string '{args.fen}'")
-	except Exception as e:
+		close = getattr(engine, "close", None)
+		if close is not None:
+			close()
+		return
+	try:
+		print(f"Analysing position: {args.fen}")
+		display = BoardDisplay()
+		print("\n" + display.render_board(board))
+		if reasoning != "off":
+			print("\nReasoning:")
+			engine.get_best_move(
+				board,
+				depth=target_depth,
+				num_simulations=getattr(args, 'simulations', None),
+				reasoning=reasoning,
+			)
+		eval_result = engine.evaluate_board(board)
+		print("\nAnalysis:")
+		print(display.render_search_info(eval_result))
+		try:
+			best_move = board.san(eval_result.best_move)
+		except (AssertionError, ValueError):
+			best_move = eval_result.best_move.uci()
+		print(f"Best move: {best_move}")
+	except (OSError, RuntimeError, TypeError, ValueError) as e:
 		print(f"Analysis failed: {e}")
+	finally:
+		close = getattr(engine, "close", None)
+		if close is not None:
+			close()
 
 def handle_evaluate(args: argparse.Namespace) -> None:
 	"""Handle the 'evaluate' command."""
 	print(f"Evaluating {args.model1} vs {args.model2} over {args.games} games...")
 	try:
-		import torch
 		from aurorachess.config import EvaluationConfig, ModelConfig
 		from aurorachess.config.device import get_device_manager
-		from aurorachess.environment.board import BoardEncoder, MoveEncoder
+		from aurorachess.environment.board import MoveEncoder
+		from aurorachess.environment.encoding import PositionEncoder
 		from aurorachess.evaluation.evaluator import ModelEvaluator
+		from aurorachess.inference.engine import InferenceEngine
 		from aurorachess.model.network import ChessNetwork
+		from aurorachess.variants import get_variant
 		device_mgr = get_device_manager(args.device)
+		variant = get_variant(getattr(args, "variant", "standard"))
 		def load_network(path: str) -> ChessNetwork:
-			if path == "mock" or not Path(path).exists():
-				net = ChessNetwork(ModelConfig())
+			if path == "mock":
+				net = ChessNetwork(ModelConfig(
+					input_planes=variant.input_planes,
+					policy_output_size=variant.policy_size,
+				))
 			else:
-				ckpt = torch.load(path, map_location=device_mgr.device, weights_only=False)
-				if 'model_config' in ckpt and isinstance(ckpt['model_config'], dict):
-					cfg = ModelConfig(**ckpt['model_config'])
-				else:
-					cfg = ModelConfig()
-				net = ChessNetwork(cfg)
-				if 'model_state_dict' in ckpt:
-					net.load_state_dict(ckpt['model_state_dict'])
+				inference = InferenceEngine(path, device=args.device, variant=variant)
+				try:
+					net = inference.network
+				finally:
+					inference.close()
 			net.to(device_mgr.device)
 			net.eval()
 			return net
@@ -168,13 +244,14 @@ def handle_evaluate(args: argparse.Namespace) -> None:
 		m2 = load_network(args.model2)
 		evaluator = ModelEvaluator(
 			config=EvaluationConfig(),
-			board_encoder=BoardEncoder(),
-			move_encoder=MoveEncoder(),
+			board_encoder=PositionEncoder(variant),
+			move_encoder=MoveEncoder(variant),
 			device=device_mgr.device,
+			variant=variant,
 		)
 		results = evaluator.evaluate_against_champion(m1, m2, num_games=args.games)
 		print(f"Evaluation complete. Results: {results}")
-	except Exception as e:
+	except (OSError, RuntimeError, TypeError, ValueError) as e:
 		print(f"Evaluation failed: {e}")
 		sys.exit(1)
 
@@ -186,13 +263,14 @@ def handle_info(args: argparse.Namespace) -> None:
 		import aurorachess
 		print(f"Version: {getattr(aurorachess, '__version__', '0.1.0')}")
 		from aurorachess.config.device import get_device_manager
-		dm = get_device_manager()
+		dm = get_device_manager("auto")
 		print(f"Default Device: {dm.info.name} ({dm.info.backend})")
-		print(f"PyTorch Version: {sys.modules.get('torch').__version__ if 'torch' in sys.modules else 'Unknown'}")
+		torch_module = sys.modules.get('torch')
+		print(f"PyTorch Version: {getattr(torch_module, '__version__', 'Unknown')}")
 		if args.model:
 			if Path(args.model).exists():
-				import torch
-				checkpoint = torch.load(args.model, map_location='cpu')
+				from aurorachess.checkpoints.manager import CheckpointManager
+				checkpoint = CheckpointManager.load_weights_only(args.model)
 				print(f"\nModel Path: {args.model}")
 				print(f"Generation: {checkpoint.get('generation', 'Unknown')}")
 				if 'training_stats' in checkpoint:
@@ -205,7 +283,7 @@ def handle_info(args: argparse.Namespace) -> None:
 def handle_benchmark(args: argparse.Namespace) -> None:
 	"""Handle the 'benchmark' command."""
 	if getattr(args, "optimise", False):
-		print("Optimising CUDA self-play batching from config.yaml...")
+		print("Optimising accelerator self-play batching from config.yaml...")
 		try:
 			from aurorachess.evaluation.training_benchmark import run_training_benchmark
 			status = run_training_benchmark(show_banner=False)
@@ -229,7 +307,7 @@ def handle_benchmark(args: argparse.Namespace) -> None:
 def print_startup_banner() -> None:
 	"""Print the required program startup credit line."""
 	print("====================================================================")
-	print("AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora")
+	print("AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI")
 	print("====================================================================\n")
 
 def main() -> None:
@@ -238,7 +316,7 @@ def main() -> None:
 		prog='aurorachess',
 		description=(
 			"====================================================================\n"
-			"AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora\n"
+			"AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI\n"
 			"====================================================================\n"
 			"Train models using self-play MCTS, evaluate positions, play games\n"
 			"in terminal, or connect to chess GUIs via the UCI protocol."
@@ -251,42 +329,43 @@ def main() -> None:
 			"	--generations INT		Number of training generations to run (default: continuous)\n"
 			"	--config PATH			JSON/YAML hyperparameter config file (default: built-in defaults)\n"
 			"	--checkpoint-dir PATH	Output directory for model checkpoints (default: '~/AuroraChess/models')\n"
-			"	--device DEVICE		  Compute device: 'cuda', 'cuda:0', 'rocm', 'cpu', 'auto' (default: 'cuda')\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: config)\n"
 			"	--cpu-pin SPEC		   Pin CPU cores: 'auto', '0-3', '0,1,2,3' (default: disabled)\n"
 			"	-q, --quiet			  Disable live terminal dashboard; use plain text logs\n"
 			"	-v, --verbose			Enable live dashboard output (default: enabled)\n\n"
-			"  play:\n"
 			"  play:\n"
 			"	--model PATH			 Model checkpoint file (default: '~/AuroraChess/models/standard/best.pt')\n"
 			"	--colour, --color SIDE   Human side: 'white' or 'black' (default: 'white')\n"
 			"	--difficulty INT		 Engine strength: integer 0 (weak) to 20 (max) (default: 20)\n"
 			"	-d, --depth INT		  Search depth target per move (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n"
-			"	-v, --verbose			Show live engine thinking & PV candidate moves\n\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n"
+			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: off)\n"
+			"	-v, --verbose			Deprecated alias for --reasoning live\n"
+			"	--diagnostics			Show raw evaluation and search statistics\n\n"
 			"  uci:\n"
 			"	Starts engine in Universal Chess Interface protocol mode for external GUIs.\n"
-			"	GUI options: ModelPath (str), Depth (int 1..100), NumSimulations (int 1..10000), SkillLevel (int 0..20), Threads (int 1..128).\n\n"
+			"	GUI options: ModelPath, Variant, Depth, NumSimulations, SkillLevel, Threads, Ponder.\n\n"
 			"  analyse:\n"
 			"	fen STRING			   [Required] Board position standard FEN string\n"
 			"	--model PATH			 Model checkpoint file (default: '~/AuroraChess/models/standard/best.pt')\n"
 			"	-d, --depth INT		  MCTS search depth target (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
+			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: off)\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n\n"
 			"  evaluate:\n"
 			"	model1 PATH			  [Required] Path to first model checkpoint file\n"
 			"	model2 PATH			  [Required] Path to second model checkpoint file\n"
 			"	--games INT			  Total match games to play (default: 40)\n"
-			"	-d, --depth INT		  Search depth per move (default: 15)\n"
-			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n\n"
 			"  info:\n"
 			"	--model PATH			 (Optional) Model checkpoint path to inspect metadata\n\n"
 			"  benchmark:\n"
 			"	--model PATH			 Model checkpoint file (default: '~/AuroraChess/models/standard/best.pt')\n"
-			"	--device DEVICE		  Compute device: 'cuda', 'cpu', 'auto' (default: 'cuda')\n\n"
+			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n\n"
 			"Examples:\n"
 			"  aurorachess train --generations 50 --device cuda --cpu-pin 0-3\n"
 			"  aurorachess play --difficulty 15 --colour white --depth 15 --verbose\n"
 			"  aurorachess analyse \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1\" --depth 15\n"
-			"  aurorachess evaluate models/gen_10.pt models/gen_20.pt --games 20 --depth 15\n"
+			"  aurorachess evaluate models/gen_10.pt models/gen_20.pt --games 20\n"
 			"  aurorachess info --model models/best.pt\n\n"
 			"Use \"aurorachess <command> --help\" for detailed information on specific flags."
 		)
@@ -297,8 +376,8 @@ def main() -> None:
 		default=None,
 		metavar='PATH',
 		help=(
-			"Directory containing session-scoped JSONL diagnostic traces.\n"
-			"  - What it does: Persists exhaustive structured events and a session manifest for later analysis.\n"
+			"Directory containing session-scoped plain-text diagnostic logs.\n"
+			"  - What it does: Persists structured, human-readable event blocks for later analysis.\n"
 			"  - Accepted values: Writable directory path, or omitted to use AURORACHESS_LOG_DIR or the AuroraChess data directory.\n"
 			"  - Default: None (AURORACHESS_LOG_DIR or ~/AuroraChess/logs)."
 		)
@@ -310,10 +389,10 @@ def main() -> None:
 		choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
 		metavar='LEVEL',
 		help=(
-			"Minimum severity saved to the JSONL diagnostic trace.\n"
+			"Minimum severity saved to the persistent diagnostic log.\n"
 			"  - What it does: Controls persisted diagnostic detail; DEBUG records the fullest trace.\n"
 			"  - Accepted values: DEBUG, INFO, WARNING, ERROR, or CRITICAL.\n"
-			"  - Default: \"DEBUG\"."
+			"  - Default: \"INFO\"."
 		)
 	)
 	parser.add_argument(
@@ -324,7 +403,7 @@ def main() -> None:
 		metavar='LEVEL',
 		help=(
 			"Minimum severity displayed in the human-readable console log.\n"
-			"  - What it does: Limits terminal diagnostics without reducing the persistent JSONL trace.\n"
+			"  - What it does: Limits terminal diagnostics without reducing the persistent file log.\n"
 			"  - Accepted values: DEBUG, INFO, WARNING, ERROR, or CRITICAL.\n"
 			"  - Default: \"INFO\"."
 		)
@@ -417,13 +496,13 @@ def main() -> None:
 	train_parser.add_argument(
 		'--device',
 		type=str,
-		default='cuda',
+		default=None,
 		metavar='DEVICE',
 		help=(
 			"Hardware compute device for training and neural network inference.\n"
 			"  - What it does: Dictates hardware execution back-end for PyTorch.\n"
-			"  - Accepted values: \"auto\" (auto-detect CUDA/CPU), \"cpu\", \"cuda\", \"cuda:0\", \"rocm\".\n"
-			"  - Default: \"cuda\""
+			"  - Accepted values: \"auto\", \"cpu\", \"cuda[:index]\", \"rocm[:index]\", or \"gpu[:index]\".\n"
+			"  - Default: the device configured in config.yaml (\"auto\" in the supplied configuration)."
 		)
 	)
 	train_parser.add_argument(
@@ -494,10 +573,10 @@ def main() -> None:
 		type=str,
 		default='standard',
 		metavar='NAME',
-		help=(
-			"Built-in variant or existing custom model to play.\n"
-			"  - What it does: Selects the correct board rules and model directory.\n"
-			"  - Accepted values: Any registered variant alias or existing models/custom subdirectory name.\n"
+			help=(
+				"Built-in variant or existing custom model to play.\n"
+				"  - What it does: Selects built-in rules and storage; custom PGN models use Standard rules.\n"
+				"  - Accepted values: Any registered variant alias or existing models/custom subdirectory name.\n"
 			"  - Default: \"standard\""
 		)
 	)
@@ -542,21 +621,43 @@ def main() -> None:
 	play_parser.add_argument(
 		'--device',
 		type=str,
-		default='cuda',
+		default='auto',
 		metavar='DEVICE',
 		help=(
 			"Compute device for MCTS neural network inference.\n"
 			"  - What it does: Hardware target for PyTorch model evaluations during gameplay.\n"
-			"  - Accepted values: \"cpu\", \"cuda\", \"cuda:0\", \"auto\".\n"
-			"  - Default: \"cuda\""
+			"  - Accepted values: \"auto\", \"cpu\", \"cuda[:index]\", \"rocm[:index]\", or \"gpu[:index]\".\n"
+			"  - Default: \"auto\""
+		)
+	)
+	play_parser.add_argument(
+		'--reasoning',
+		choices=('off', 'final', 'live'),
+		default='off',
+		metavar='MODE',
+		help=(
+			"Control evidence-backed move explanations.\n"
+			"  - What it does: Selects no narration, a final retrospective, or live thoughts plus the retrospective.\n"
+			"  - Accepted values: \"off\", \"final\", or \"live\".\n"
+			"  - Default: \"off\"."
 		)
 	)
 	play_parser.add_argument(
 		'-v', '--verbose',
 		action='store_true',
 		help=(
-			"Display MCTS candidate move evaluations and thought process live during engine turns.\n"
-			"  - What it does: Shows root Q-values, visit counts, win probabilities, and PV lines.\n"
+			"Deprecated alias for --reasoning live.\n"
+			"  - What it does: Enables selected live thoughts and the final retrospective.\n"
+			"  - Accepted values: Flag presence (no argument required).\n"
+			"  - Default: False"
+		)
+	)
+	play_parser.add_argument(
+		'--diagnostics',
+		action='store_true',
+		help=(
+			"Display raw position and search diagnostics during terminal play.\n"
+			"  - What it does: Adds the evaluation bar, depth, node count, time, and principal variation.\n"
 			"  - Accepted values: Flag presence (no argument required).\n"
 			"  - Default: False"
 		)
@@ -571,16 +672,23 @@ def main() -> None:
 			"Run AuroraChess in Universal Chess Interface (UCI) protocol mode.\n"
 			"Compatible with GUIs such as Knights, CuteChess, Arena, and BanksiaGUI.\n\n"
 			"Supported UCI Options (configurable via GUI settings):\n"
+			"  - Variant        (combo, default: 'standard'): Built-in chess rules and matching action space.\n"
 			"  - ModelPath	   (string, default: '~/AuroraChess/models/standard/best.pt'): Path to model checkpoint file.\n"
 			"  - Depth		   (spin, range: 1-100, default: 15): MCTS search depth per turn.\n"
 			"  - NumSimulations  (spin, range: 1-10000, default: 400): Maximum search simulations per turn.\n"
 			"  - SkillLevel	  (spin, range: 0-20, default: 20): Engine difficulty scaling.\n"
-			"  - Threads		 (spin, range: 1-128, default: 1): Worker search thread count."
+			"  - Threads		 (spin, range: 1-128, default: detected CPU count): CPU inference threads.\n"
+			"  - Ponder		  (check, default: false): Allows a GUI to request standard UCI pondering."
 		),
 		formatter_class=argparse.RawTextHelpFormatter,
 		epilog=(
-			"Example UCI configuration in CuteChess / Knights:\n"
-			"  Command: aurorachess uci\n"
+			"Limits:\n"
+			"  Clock allocation is deterministic and heuristic; no learned time policy is present.\n"
+			"  'go infinite' and unbounded pondering continue in bounded search chunks until stop or ponderhit.\n"
+			"  'go mate N' maps N moves to a search horizon; AuroraChess does not claim proof-search semantics.\n"
+			"  Premoves are frontend actions, not UCI commands, and are not generated by this adapter.\n\n"
+			"Examples:\n"
+			"  CuteChess / Knights command: aurorachess uci\n"
 			"  Protocol: uci\n"
 		)
 	)
@@ -592,11 +700,11 @@ def main() -> None:
 		help='Analyse a chess position given as FEN',
 		description=(
 			"Evaluate a position using neural network evaluation and MCTS depth search.\n"
-			"Outputs Win/Draw/Loss probabilities, move evaluations, and Principal Variation."
+			"Outputs a centipawn evaluation, best move, and principal variation."
 		),
 		formatter_class=argparse.RawTextHelpFormatter,
 		epilog=(
-			"Example:\n"
+			"Examples:\n"
 			"  aurorachess analyse \"r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 1 5\" --depth 15\n"
 		)
 	)
@@ -605,8 +713,8 @@ def main() -> None:
 		type=str,
 		metavar='FEN',
 		help=(
-			"Forsyth-Edwards Notation string representing the position to analyze.\n"
-			"  - What it does: Specifies board setup, active color, castling, and en passant.\n"
+			"Forsyth-Edwards Notation string representing the position to analyse.\n"
+			"  - What it does: Specifies board setup, active colour, castling, and en passant.\n"
 			"  - Accepted values: Valid FEN string enclosed in quotes.\n"
 			"  - Default: Required positional argument."
 		)
@@ -621,6 +729,18 @@ def main() -> None:
 			"  - What it does: Model weights file used to compute policy prior & value eval.\n"
 			"  - Accepted values: File path to `.pt` checkpoint file (e.g., models/best.pt).\n"
 			"  - Default: \"~/AuroraChess/models/standard/best.pt\""
+		)
+	)
+	analyse_parser.add_argument(
+		'--variant',
+		type=str,
+		default='standard',
+		metavar='NAME',
+		help=(
+			"Chess rules used to parse and analyse the supplied position.\n"
+			"  - What it does: Selects the board class, state encoder, and action space.\n"
+			"  - Accepted values: Any registered built-in variant name or alias.\n"
+			"  - Default: \"standard\""
 		)
 	)
 	analyse_parser.add_argument(
@@ -643,19 +763,32 @@ def main() -> None:
 		help=(
 			"Optional maximum simulation limit override.\n"
 			"  - What it does: Sets maximum simulations allowed during search.\n"
+			"  - Accepted values: Any positive integer.\n"
 			"  - Default: None"
+		)
+	)
+	analyse_parser.add_argument(
+		'--reasoning',
+		choices=('off', 'final', 'live'),
+		default='off',
+		metavar='MODE',
+		help=(
+			"Control evidence-backed analysis explanations.\n"
+			"  - What it does: Selects no narration, a final retrospective, or live thoughts plus the retrospective.\n"
+			"  - Accepted values: \"off\", \"final\", or \"live\".\n"
+			"  - Default: \"off\"."
 		)
 	)
 	analyse_parser.add_argument(
 		'--device',
 		type=str,
-		default='cuda',
+		default='auto',
 		metavar='DEVICE',
 		help=(
 			"Compute device for position evaluation.\n"
 			"  - What it does: Hardware target for neural network inference.\n"
-			"  - Accepted values: \"cpu\", \"cuda\", \"cuda:0\", \"auto\".\n"
-			"  - Default: \"cuda\""
+			"  - Accepted values: \"auto\", \"cpu\", \"cuda[:index]\", \"rocm[:index]\", or \"gpu[:index]\".\n"
+			"  - Default: \"auto\""
 		)
 	)
 	# -------------------------------------------------------------------------
@@ -670,7 +803,7 @@ def main() -> None:
 		),
 		formatter_class=argparse.RawTextHelpFormatter,
 		epilog=(
-			"Example:\n"
+			"Examples:\n"
 			"  aurorachess evaluate models/gen_10.pt models/gen_20.pt --games 40 --device cuda\n"
 		)
 	)
@@ -697,6 +830,18 @@ def main() -> None:
 		)
 	)
 	eval_parser.add_argument(
+		'--variant',
+		type=str,
+		default='standard',
+		metavar='NAME',
+		help=(
+			"Chess rules and model action space used for the match.\n"
+			"  - What it does: Runs both models under one registered variant contract.\n"
+			"  - Accepted values: Any registered built-in variant name or alias.\n"
+			"  - Default: \"standard\""
+		)
+	)
+	eval_parser.add_argument(
 		'--games',
 		type=int,
 		default=40,
@@ -711,13 +856,13 @@ def main() -> None:
 	eval_parser.add_argument(
 		'--device',
 		type=str,
-		default='cuda',
+		default='auto',
 		metavar='DEVICE',
 		help=(
 			"Compute device for evaluation match games.\n"
 			"  - What it does: Hardware target for neural network inference during match.\n"
-			"  - Accepted values: \"auto\", \"cpu\", \"cuda\", \"cuda:0\".\n"
-			"  - Default: \"cuda\""
+			"  - Accepted values: \"auto\", \"cpu\", \"cuda[:index]\", \"rocm[:index]\", or \"gpu[:index]\".\n"
+			"  - Default: \"auto\""
 		)
 	)
 	# -------------------------------------------------------------------------
@@ -757,7 +902,7 @@ def main() -> None:
 		help='Run performance benchmarks or optimise self-play batching',
 		description=(
 			"Measure position evaluation throughput and MCTS nodes-per-second search speed, or\n"
-			"optimise CUDA self-play batching for the configured Standard model."
+			"optimise accelerator self-play batching for the configured Standard model."
 		),
 		formatter_class=argparse.RawTextHelpFormatter,
 		epilog=(
@@ -771,7 +916,7 @@ def main() -> None:
 		'--optimise',
 		action='store_true',
 		help=(
-			"Tune self_play.inference_batch_size using real CUDA self-play measurements.\n"
+			"Tune self_play.inference_batch_size using real accelerator self-play measurements.\n"
 			"  - What it does: Selects and saves the fastest concurrent-game count for config.yaml.\n"
 			"  - Accepted values: Flag only; --model and --device are ignored when set.\n"
 			"  - Default: False."
@@ -792,13 +937,13 @@ def main() -> None:
 	bench_parser.add_argument(
 		'--device',
 		type=str,
-		default='cuda',
+		default='auto',
 		metavar='DEVICE',
 		help=(
 			"Compute device to benchmark.\n"
 			"  - What it does: Target hardware platform tested for evaluation speed.\n"
-			"  - Accepted values: \"auto\", \"cpu\", \"cuda\", \"cuda:0\".\n"
-			"  - Default: \"cuda\""
+			"  - Accepted values: \"auto\", \"cpu\", \"cuda[:index]\", \"rocm[:index]\", or \"gpu[:index]\".\n"
+			"  - Default: \"auto\""
 		)
 	)
 	args = parser.parse_args()

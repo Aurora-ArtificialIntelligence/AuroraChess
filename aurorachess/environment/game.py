@@ -1,9 +1,8 @@
 """Game state wrapper and outcome tracking for AuroraChess."""
 
 from __future__ import annotations
-import chess
+from aurorachess import rules as chess
 from enum import Enum
-import chess.pgn
 from typing import Optional
 from aurorachess.variants import VariantDefinition, get_variant
 
@@ -37,7 +36,16 @@ class GameState:
 		self.moves_played = 0
 
 	def make_move(self, move: chess.Move) -> None:
-		"""Plays a move on the board."""
+		"""Play one legal move on the board."""
+		if move not in self.board.legal_moves:
+			from aurorachess.errors import BoardEnvironmentError
+			raise BoardEnvironmentError(
+				message="Cannot execute an illegal move.",
+				code="ERR-ENV-004",
+				details=f"Move '{move.uci()}' is not legal in the current position.",
+				context={"move": move.uci(), "fen": self.board.fen()},
+				resolution="Choose a move from the board's current legal-move generator.",
+			)
 		self.board.push(move)
 		self.moves_played += 1
 

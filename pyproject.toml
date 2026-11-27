@@ -10,19 +10,18 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE.md"}
 authors = [
-    {name = "Aurora"},
+    {name = "Aurora AI"},
 ]
 
 dependencies = [
     "torch>=2.0",
-    "chess>=1.9",
     "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
-stockfish = ["stockfish"]
+rules-check = ["python-chess==1.999"]
 onnx = ["onnxruntime>=1.16"]
-dev = ["pytest>=7.0", "pytest-cov", "mypy"]
+dev = ["pytest==9.1.1", "pytest-cov==7.0.0", "mypy==2.3.0"]
 
 [project.scripts]
 aurorachess = "aurorachess.cli.main:main"
@@ -39,7 +38,7 @@ python_classes = ["Test*"]
 python_functions = ["test_*"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

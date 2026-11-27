@@ -87,4 +87,4 @@ def test_load_nonexistent_file(tmp_path):
 	missing_path = tmp_path / "nonexistent.yaml"
 	config = AuroraChessConfig.load(missing_path)
 	assert isinstance(config, AuroraChessConfig)
-	assert config.model.num_blocks == 10
+	assert config.model.num_blocks == 8

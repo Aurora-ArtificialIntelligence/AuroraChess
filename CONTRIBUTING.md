@@ -21,7 +21,7 @@ All Python code in AuroraChess must adhere strictly to the design language:
 - Imports MUST be ordered from shortest to longest line length wherever possible:
   ```python
   import sys
-  import chess
+  from aurorachess import rules
   from typing import Any, Optional
   from aurorachess.cli.display import BoardDisplay
   ```

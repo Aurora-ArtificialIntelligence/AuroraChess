@@ -1,9 +1,16 @@
 """Board display utilities for the AuroraChess terminal CLI."""
 
 from __future__ import annotations
-import chess
-from typing import Optional
-from aurorachess.score import centipawns_to_value, format_centipawns, value_to_centipawns
+from aurorachess import rules as chess
+from typing import Any, Optional, TYPE_CHECKING
+from aurorachess.score import centipawns_to_value, format_centipawns
+from aurorachess.reasoning.events import ReasoningEvidence, ReasoningEvent, ReasoningEventType
+from aurorachess.reasoning.features import detect_move_features
+from aurorachess.reasoning.pv import extract_principal_variation
+from aurorachess.reasoning.renderer import render_event
+
+if TYPE_CHECKING:
+	from aurorachess.inference.engine import PositionEvaluation
 
 # -------------------------------------------------------------------------
 # Terminal Board Display Subsystem
@@ -113,21 +120,14 @@ class BoardDisplay:
 	def get_principal_variation(root_node: Any, board: chess.Board, max_depth: int = 5) -> list[str]:
 		"""Extract the principal variation move sequence from an MCTS root node."""
 		pv = []
-		curr = root_node
 		temp_board = board.copy()
-		for _ in range(max_depth):
-			if not hasattr(curr, 'children') or not curr.children:
-				break
-			best_move, best_child = max(curr.children.items(), key=lambda item: (item[1].visit_count, item[1].prior))
-			if best_child.visit_count == 0:
-				break
+		for best_move in extract_principal_variation(root_node, board, max_depth=max_depth):
 			try:
 				move_san = temp_board.san(best_move)
-			except Exception:
+			except (AssertionError, ValueError):
 				move_san = best_move.uci()
 			pv.append(move_san)
 			temp_board.push(best_move)
-			curr = best_child
 		return pv
 
 	@staticmethod
@@ -135,33 +135,33 @@ class BoardDisplay:
 						current_depth: int, target_depth: int,
 						eval_value: float, top_n: int = 5,
 						current_sims: Optional[int] = None) -> str:
-		"""Render the model's thoughts and search statistics."""
-		win_prob = (centipawns_to_value(eval_value) + 1.0) / 2.0 * 100
-		sim_str = f" ({current_sims} nodes)" if current_sims else ""
-		output = [
-			f"[Thought] Depth {current_depth}/{target_depth}{sim_str} | Eval: {format_centipawns(eval_value)} (Win: {win_prob:.1f}%)"
-		]
-		pv_moves = BoardDisplay.get_principal_variation(root_node, board, max_depth=5)
-		if pv_moves:
-			output.append(f"  PV: {' '.join(pv_moves)}")
-		if hasattr(root_node, 'children') and root_node.children:
-			total_visits = sum(child.visit_count for child in root_node.children.values())
-			sorted_children = sorted(
-				root_node.children.items(),
-				key=lambda item: (item[1].visit_count, item[1].prior),
-				reverse=True
-			)[:top_n]
-			output.append("  Candidate moves:")
-			for i, (move, child) in enumerate(sorted_children, 1):
-				try:
-					move_str = board.san(move)
-				except Exception:
-					move_str = move.uci()
-				pct = (child.visit_count / max(1, total_visits)) * 100
-				output.append(
-					f"    {i}. {move_str:<6} visits: {child.visit_count:<4} ({pct:5.1f}%) | Q: {format_centipawns(value_to_centipawns(child.q_value))} | P: {child.prior*100:5.1f}%"
-				)
-		return "\n".join(output)
+		"""Render a compatibility thought without exposing raw search diagnostics."""
+		children = getattr(root_node, "children", None) or {}
+		if not children:
+			return "My search has not identified a stable candidate yet."
+		move, _ = max(
+			children.items(),
+			key=lambda item: (getattr(item[1], "visit_count", 0), getattr(item[1], "prior", 0.0)),
+		)
+		try:
+			move_san = board.san(move)
+		except (AssertionError, ValueError):
+			move_san = move.uci()
+		features = detect_move_features(board, move)
+		pv = extract_principal_variation(root_node, board, max_depth=5)
+		event = ReasoningEvent(
+			event_type=ReasoningEventType.CANDIDATE_EMERGED,
+			move_uci=move.uci(),
+			move_san=move_san,
+			significance=0.5,
+			reason_codes=features.reason_codes,
+			principal_variation=tuple(item.uci() for item in pv),
+			evidence=(
+				ReasoningEvidence("objective_move_features", features.to_dict()),
+				ReasoningEvidence("principal_variation", {"moves": [item.uci() for item in pv]}),
+			),
+		)
+		return str(render_event(event))
 
 	@staticmethod
 	def render_game_header(white_name: str, black_name: str,

@@ -5,12 +5,13 @@ import math
 import random
 import time
 import logging
-import chess
+from aurorachess import rules as chess
 import torch
 from dataclasses import dataclass
 from typing import Any, Optional
 from aurorachess.config import EvaluationConfig, MCTSConfig
 from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.environment.encoding import PositionEncoder
 from aurorachess.environment.positions import RandomPositionGenerator
 from aurorachess.mcts.search import MCTS
 from aurorachess.model.network import ChessNetwork
@@ -54,7 +55,7 @@ class ModelEvaluator:
 	def __init__(
 		self,
 		config: EvaluationConfig,
-		board_encoder: BoardEncoder,
+		board_encoder: BoardEncoder | PositionEncoder,
 		move_encoder: MoveEncoder,
 		device: torch.device,
 		variant: VariantDefinition | str | None = None,
@@ -156,7 +157,7 @@ class ModelEvaluator:
 		configured_size = getattr(self.config, "inference_batch_size", 0)
 		if configured_size > 0:
 			return configured_size
-		return 192 if self.device.type == "cuda" else 1
+		return 32 if self.device.type == "cuda" else 1
 
 	def _play_game_batch(
 		self,
@@ -202,7 +203,7 @@ class ModelEvaluator:
 				]
 				for game, visit_distribution in zip(grouped_games, visit_distributions):
 					if visit_distribution:
-						move = max(visit_distribution, key=visit_distribution.get)
+						move = max(visit_distribution, key=lambda candidate: visit_distribution[candidate])
 					else:
 						legal_moves = list(game["board"].legal_moves)
 						if not legal_moves:
@@ -255,7 +256,7 @@ class ModelEvaluator:
 			mcts = white_mcts if board.turn == chess.WHITE else black_mcts
 			visit_dist = mcts.search(board, add_noise=False)
 			if visit_dist:
-				best_move = max(visit_dist, key=visit_dist.get)
+				best_move = max(visit_dist, key=lambda candidate: visit_dist[candidate])
 			else:
 				legal_moves = list(board.legal_moves)
 				if not legal_moves:

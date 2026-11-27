@@ -1,0 +1,34 @@
+name: Software validation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m venv venv
+      - run: venv/bin/python -m pip install -e '.[dev]' wheel
+      - run: venv/bin/pytest -q
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+      - run: venv/bin/mypy aurorachess
+      - run: git diff --check
+      - run: venv/bin/python -m pip wheel --no-deps --no-build-isolation . -w /tmp/aurora-wheel
+      - run: venv/bin/python -m pip install --no-deps --target /tmp/aurora-installed /tmp/aurora-wheel/*.whl
+      - run: venv/bin/python scripts/smoke_uci.py
+        env:
+          PYTHONPATH: /tmp/aurora-installed
+      - run: venv/bin/python -m torch.distributed.run --standalone --nproc_per_node=2 tests/ddp_lifecycle_worker.py
+        env:
+          AURORA_LIFECYCLE_ROOT: /tmp/aurora-lifecycle
+      - run: venv/bin/python -m torch.distributed.run --standalone --nproc_per_node=2 tests/ddp_lifecycle_worker.py
+        env:
+          AURORA_LIFECYCLE_ROOT: /tmp/aurora-lifecycle
+          AURORA_LIFECYCLE_ITERATION: '1'

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 import torch
-import chess
+from aurorachess import rules as chess
 import tempfile
 from pathlib import Path
 from aurorachess.model import create_model
 from aurorachess.mcts.search import MCTS
 from aurorachess.config import AuroraChessConfig, MCTSConfig, ModelConfig
 from aurorachess.environment.board import BoardEncoder, MoveEncoder
+from aurorachess.environment.encoding import EncodedPosition
 from aurorachess.training.pipeline import TrainingPipeline
 
 # -------------------------------------------------------------------------
@@ -38,6 +39,14 @@ def test_full_pipeline_single_generation():
 		assert "train_stats" in result
 		assert result["self_play_games"] == 2
 		assert (Path(config.replay_buffer_dir) / "standard" / "replay_buffer.pt").exists()
+		assert pipeline.trainer.global_step == 2
+		pipeline._save_checkpoint(promoted=True)
+		resumed = TrainingPipeline(config, checkpoint_dir=tmp_dir, verbose=False)
+		assert resumed.trainer.global_step == pipeline.trainer.global_step
+		assert resumed.self_play_worker is not None
+		subsequent_game = resumed.self_play_worker.play_game()
+		assert subsequent_game.samples
+		assert isinstance(subsequent_game.samples[0].board_tensor, EncodedPosition)
 
 def test_pipeline_initial_checkpoint_and_generations_flag():
 	with tempfile.TemporaryDirectory() as tmp_dir:
@@ -55,12 +64,11 @@ def test_pipeline_initial_checkpoint_and_generations_flag():
 		pipeline = TrainingPipeline(config, checkpoint_dir=tmp_dir, verbose=False)
 		ckpt_path = Path(tmp_dir)
 		best_pt = ckpt_path / "best.pt"
-		gen_1_pt = ckpt_path / "generation_000001.pt"
 		assert best_pt.exists()
-		assert gen_1_pt.exists()
+		assert list(ckpt_path.glob("champion_000001_*.pt"))
 		pipeline.run(num_generations=2)
 		assert pipeline.generation == 3
-		assert (ckpt_path / "generation_000002.pt").exists()
+		assert list(ckpt_path.glob("candidate_000002_*.pt"))
 
 def test_pipeline_restores_nested_trainer_state(tmp_path):
 	"""Pipeline resumes the trainer state stored in checkpoint metadata."""

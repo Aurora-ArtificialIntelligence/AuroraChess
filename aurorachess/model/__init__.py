@@ -1,14 +1,19 @@
 """Neural network module for AuroraChess."""
 
-from aurorachess.model.network import ChessNetwork, ResidualBlock, PolicyHead, ValueHead
+from __future__ import annotations
+from aurorachess.model.network import ChessNetwork, PolicyHead, ValueHead
+from aurorachess.model.transformer import RMSNorm, ResidualBlock, SpatialSelfAttention, SwiGLU
 from aurorachess.model.utils import count_parameters, model_summary, create_model
 
 __all__ = [
-    'ChessNetwork',
-    'ResidualBlock',
-    'PolicyHead',
-    'ValueHead',
-    'count_parameters',
-    'model_summary',
-    'create_model',
+	"ChessNetwork",
+	"RMSNorm",
+	"ResidualBlock",
+	"SpatialSelfAttention",
+	"SwiGLU",
+	"PolicyHead",
+	"ValueHead",
+	"count_parameters",
+	"model_summary",
+	"create_model",
 ]

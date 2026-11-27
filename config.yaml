@@ -6,7 +6,7 @@
 
 # ==============================================================================
 
-device: "cuda"                 # Default PyTorch device; use "cpu" or "auto" only when explicitly required
+device: "auto"                 # Select an available CUDA/ROCm accelerator, otherwise use CPU deliberately
 
 # ==============================================================================
 
@@ -15,13 +15,19 @@ device: "cuda"                 # Default PyTorch device; use "cpu" or "auto" onl
 # ==============================================================================
 
 model:
-  num_blocks: 8               # Number of residual blocks in the network trunk
-  num_channels: 96            # Number of convolutional filters (channels) throughout the network
-  input_planes: 20            # Number of input feature planes encoding board state (pieces, turn, castling, history)
-  policy_output_size: 4672    # Dimensionality of move probability distribution (64 origin squares × 73 move types)
-  value_head_hidden: 256      # Hidden layer size in the value head's fully-connected layer
-  policy_head_channels: 32    # Output channels for policy head's 1x1 convolution
-  value_head_channels: 1      # Output channels for value head's 1x1 convolution
+  architecture: "aurora_spatial_transformer.v2.control" # Transformer with integrated search control
+  width: 256                  # Token embedding width
+  num_blocks: 8               # Pre-normalised attention and SwiGLU residual blocks
+  num_heads: 8                # Attention heads; head width remains compatible with 2D rotary geometry
+  ffn_hidden: 512             # SwiGLU feed-forward hidden width
+  dropout: 0.0                # Deterministic default for AlphaZero training and inference
+  history_length: 8           # Recent plies retained by aurora.tokens.v3.control
+  input_planes: 20            # Legacy aurora.planes.v1 adapter width, not the production representation
+  policy_output_size: 4672    # Replaced per variant while preserving aurora.az73.v1 meanings
+  value_head_hidden: 256      # Bounded side-to-move outcome head width
+  position_encoding: "aurora.tokens.v3.control"
+  action_codec: "aurora.az73.v1"
+  value_semantics: "side_to_move_outcome.v1"
 
 # ==============================================================================
 
@@ -39,6 +45,9 @@ mcts:
   temperature: 1.0            # Softmax sampling temperature for exploratory phase (moves <= threshold)
   temperature_final: 0.1      # Softmax sampling temperature for greedy phase (moves > threshold)
   virtual_loss: 3             # Temporary visit penalty applied to prevent threads from selecting identical paths in parallel MCTS
+  leaf_batch_size: 8          # Outstanding leaves selected per active search before one accelerator inference batch
+  maximum_inference_batch_size: 256 # Global cap across every active search to bound memory use
+  deterministic: false       # Use true to disable noise/sampling and force serial leaf application
   fpu_value: -0.5              # First Play Urgency: moderately pessimistic evaluation for unvisited nodes
   add_noise: true              # Enable root Dirichlet noise injection during self-play
 
@@ -50,11 +59,11 @@ mcts:
 
 self_play:
   max_game_length: 384         # Maximum ply (half-moves) allowed before declaring a draw
-  random_position_ratio: 0.10  # Fraction of games initialized from randomized opening positions for dataset diversity
+  random_position_ratio: 0.10  # Fraction of games initialised from randomised opening positions for dataset diversity
   random_position_min_moves: 8 # Minimum random ply played from standard start position when generating random openings
   random_position_max_moves: 24 # Maximum random ply played from standard start position when generating random openings
-  num_workers: 4                # Reserved compatibility setting; self-play uses one batched GPU inference stream
-  inference_batch_size: 48     # Fastest tested concurrent game-tree batch on this RTX 3050; lower this if CUDA memory is constrained
+  num_workers: 4                # Reserved compatibility setting; self-play uses one batched accelerator inference stream
+  inference_batch_size: 0      # Automatic concurrent-game width; override after measuring the target machine
 
 # ==============================================================================
 
@@ -63,23 +72,30 @@ self_play:
 # ==============================================================================
 
 training:
-  batch_size: 64               # Mini-batch size for gradient updates; sized for 4 GB VRAM
-  learning_rate: 0.001         # Initial learning rate for AdamW optimizer
+  batch_size: 64               # Conservative starting mini-batch; tune from measured memory and throughput
+  learning_rate: 0.001         # Initial learning rate for the AdamW optimiser
   weight_decay: 0.0001         # L2 regularization coefficient
+  seed: 0                     # Fresh-model and per-rank random stream seed
+  controller_training_mode: "off"  # off, teacher, or reinforcement after teacher validation
+  controller_positions_per_generation: 8
+  controller_teacher_budgets: [4, 16, 64]
+  controller_training_steps: 8
+  controller_phase_seconds: 30.0
+  controller_search_seconds: 1.0
   lr_schedule: "cosine"        # Learning rate decay schedule: 'cosine', 'step', or 'constant'
   lr_step_milestones:          # Training step count milestones for step-based LR decay
     - 100000
     - 300000
     - 500000
   lr_step_gamma: 0.1            # Multiplicative LR decay factor at each milestone step
-  lr_cosine_t_max: 500          # Period (in generations) for cosine annealing schedule
+  lr_cosine_t_max: 500          # Period (in optimiser updates) for cosine annealing schedule
   max_grad_norm: 1.0            # Maximum gradient norm threshold for gradient clipping
   replay_buffer_size: 100000    # Maximum number of position samples stored in experience replay buffer
   min_buffer_size: 2000         # Minimum sample count in replay buffer required before training begins
-  games_per_generation: 48       # Fast profile: fills the measured RTX 3050 concurrent-game inference batch
+  games_per_generation: 48       # Self-play games generated before each training pass
   training_steps_per_generation: 100 # Gradient update steps performed per generation
-  checkpoint_interval: 50       # Interval (in generations) for saving checkpoint models
-  use_amp: true                 # Automatic Mixed Precision; enabled for improved RTX 3050 performance and VRAM efficiency
+  checkpoint_interval: 50       # Legacy interval; resumable boundaries are saved every generation
+  use_amp: null                 # null follows runtime policy; false disables AMP and true uses policy-selected reduced precision
   value_loss_weight: 1.0        # Scalar multiplier for value head loss term
   policy_loss_weight: 1.0       # Scalar multiplier for policy head loss term
   cpu_pin: "0-3"                # CPU core pinning specification for self-play/training workers
@@ -96,7 +112,7 @@ evaluation:
   promotion_threshold: 0.55    # Minimum win-rate fraction (55%) required for challenger to become new baseline model
   depth_per_move: 16            # MCTS search depth limit during evaluation games
   simulations_per_move: 64      # Fast profile: MCTS simulations per move during evaluation games
-  inference_batch_size: 192     # Fastest tested concurrent evaluation-game batch on this RTX 3050; lower this if CUDA memory is constrained
+  inference_batch_size: 0       # Automatic conservative width; override after measuring the target accelerator
   interval_generations: 10      # Fast profile: run promotion matches every tenth generation
   stockfish_path: null          # Custom path to Stockfish binary (null = auto-discover in system PATH)
   stockfish_elo: 1500           # Stockfish Elo strength limit during benchmark matches
@@ -112,6 +128,7 @@ evaluation:
 mentor:
   enabled: false                # Toggle Stockfish teacher data injection into training
   stockfish_path: null          # Path to Stockfish executable (null = search system PATH)
+  fairy_stockfish_path: null    # Optional Fairy-Stockfish executable for supported non-standard variants
   positions_per_generation: 40  # Positions evaluated by Stockfish per generation for mentor dataset
   initial_mentor_ratio: 0.20    # Starting proportion of mentor samples vs self-play samples in training data
   final_mentor_ratio: 0.02      # Target proportion of mentor samples after decay period completes
@@ -137,7 +154,7 @@ difficulty:
 
 distributed:
   enabled: false                # Toggle PyTorch distributed data parallel training
-  backend: "nccl"               # Distributed backend: 'gloo' (CPU) or 'nccl' (GPU)
+  backend: "auto"               # Select 'gloo' on CPU and NCCL/RCCL where the PyTorch build supports it
   world_size: 1                 # Total number of processes across all machines
   rank: 0                       # Rank identifier of current process (0 is master)
   master_addr: "localhost"      # IP/Hostname of master node

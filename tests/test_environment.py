@@ -3,10 +3,11 @@
 from __future__ import annotations
 import torch
 import pytest
-import chess
+from aurorachess import rules as chess
 from aurorachess.environment.board import BoardEncoder, MoveEncoder
 from aurorachess.environment.game import GameResult, GameState
 from aurorachess.environment.positions import RandomPositionGenerator
+from aurorachess.errors import BoardEnvironmentError
 
 # -------------------------------------------------------------------------
 # Environment Test Suite
@@ -55,6 +56,16 @@ def test_game_state_terminal():
 	assert game.is_terminal()
 	assert game.get_result(chess.WHITE) == -1.0
 	assert game.get_result(chess.BLACK) == 1.0
+
+def test_game_state_rejects_illegal_move_without_mutating_board():
+	"""Public game execution rejects illegal geometry with a structured error."""
+	game = GameState()
+	starting_fen = game.board.fen()
+	with pytest.raises(BoardEnvironmentError) as exc_info:
+		game.make_move(chess.Move.from_uci("e2e5"))
+	assert exc_info.value.code == "ERR-ENV-004"
+	assert game.board.fen() == starting_fen
+	assert game.moves_played == 0
 
 def test_random_position_generator():
 	generator = RandomPositionGenerator()

@@ -3,14 +3,15 @@
 from __future__ import annotations
 import os
 import time
-import chess
-import chess.pgn
+from aurorachess import rules as chess
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Any
 from aurorachess.config import get_data_dir
 from aurorachess.cli.display import BoardDisplay
 from aurorachess.variants import VariantDefinition, get_variant
+from aurorachess.reasoning import ReasoningMode
+from aurorachess.inference.controller import ConditionalPremove, ConditionalPremoveSession
 
 # -------------------------------------------------------------------------
 # Terminal Chess GUI Subsystem
@@ -22,32 +23,46 @@ class TerminalChessGUI:
 	def __init__(self, engine: Any, display: BoardDisplay,
 				 human_games_dir: Optional[str] = None,
 				 verbose: bool = False,
-				 variant: VariantDefinition | str | None = None):
+				 variant: VariantDefinition | str | None = None,
+				 reasoning: ReasoningMode | str | None = None,
+				 diagnostics: bool = False):
 		"""Initialise the GUI."""
 		self.engine = engine
 		self.display = display
 		self.variant = get_variant(variant) if isinstance(variant, str) or variant is None else variant
 		self.board = self.variant.create_board()
+		self.initial_board = self.board.copy(stack=False)
 		self.move_history: list[str] = []
 		if human_games_dir is None:
 			human_games_dir = str(get_data_dir() / "human_games")
 		self.human_games_dir = Path(human_games_dir)
 		self.human_games_dir.mkdir(parents=True, exist_ok=True)
 		self.verbose = verbose
+		self.reasoning = ReasoningMode.parse(reasoning, verbose=verbose)
+		self.diagnostics = diagnostics
+		self.conditional_premove: Optional[ConditionalPremove] = None
+		self._premove_session: Optional[ConditionalPremoveSession] = None
+		self._resolved_premove: Optional[chess.Move] = None
 
 	def play(self, player_colour: chess.Color = chess.WHITE,
 			 difficulty: int = 20,
-			 verbose: Optional[bool] = None) -> None:
+			 verbose: Optional[bool] = None,
+			 reasoning: ReasoningMode | str | None = None,
+			 diagnostics: Optional[bool] = None) -> None:
 		"""Main game loop."""
 		if verbose is not None:
 			self.verbose = verbose
+		if reasoning is not None or verbose is not None:
+			self.reasoning = ReasoningMode.parse(reasoning, verbose=bool(verbose))
+		if diagnostics is not None:
+			self.diagnostics = diagnostics
 		self.engine.set_difficulty(difficulty)
 		human_name = "Human"
 		engine_name = f"AuroraChess (Level {difficulty})"
 		white_name = human_name if player_colour == chess.WHITE else engine_name
 		black_name = engine_name if player_colour == chess.WHITE else human_name
 		print("====================================================================")
-		print("AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora")
+		print("AuroraChess is an AlphaZero-style Chess Engine in PyTorch by Aurora AI")
 		print("====================================================================\n")
 		print(self.display.render_game_header(white_name, black_name))
 		time.sleep(1)
@@ -55,41 +70,54 @@ class TerminalChessGUI:
 		while not self.board.is_game_over() and not game_over:
 			last_move = self.board.peek() if self.board.move_stack else None
 			self._display_game_state(last_move, flipped=(player_colour == chess.BLACK))
-			try:
-				eval_result = self.engine.evaluate_board(self.board)
-				print(self.display.render_evaluation_bar(eval_result.value))
-				print(self.display.render_search_info(eval_result))
-			except Exception:
-				pass
+			if self.diagnostics:
+				try:
+					eval_result = self.engine.evaluate_board(self.board)
+					print(self.display.render_evaluation_bar(eval_result.value))
+					print(self.display.render_search_info(eval_result))
+				except Exception as error:
+					print(f"Diagnostics unavailable: {error}")
 			if self.board.turn == player_colour:
 				move = self.get_player_move()
 				if move is None:
+					self._cancel_conditional_premove()
 					game_over = True
 					break
 				if isinstance(move, str):
 					if move == "undo":
+						self._cancel_conditional_premove()
 						if len(self.board.move_stack) >= 2:
 							self.board.pop()
 							self.board.pop()
 							self.move_history.pop()
 							self.move_history.pop()
+							self._resolved_premove = None
 						else:
 							print("Cannot undo further.")
 							time.sleep(1)
 						continue
 				else:
+					self._resolved_premove = self._resolve_conditional_premove(move)
 					self.move_history.append(self.board.san(move))
 					self.board.push(move)
 			else:
-				print("\nAuroraChess is thinking...")
 				try:
-					engine_move = self.engine.get_best_move(self.board, verbose=self.verbose)
+					if self._resolved_premove is not None and self._resolved_premove in self.board.legal_moves:
+						engine_move = self._resolved_premove
+						print("\nAuroraChess executes its conditional premove.")
+					else:
+						print("\nAuroraChess is thinking...")
+						engine_move = self.engine.get_best_move(self.board, reasoning=self.reasoning)
+					self._resolved_premove = None
 					self.move_history.append(self.board.san(engine_move))
 					self.board.push(engine_move)
-				except Exception as e:
-					print(f"Engine encountered an error: {e}")
+					self._start_conditional_premove()
+				except Exception as error:
+					self._cancel_conditional_premove()
+					print(f"Engine encountered an error: {error}")
 					game_over = True
 					break
+		self._cancel_conditional_premove()
 		if not game_over or self.board.is_game_over():
 			self._display_game_state(self.board.peek() if self.board.move_stack else None,
 									 flipped=(player_colour == chess.BLACK))
@@ -105,18 +133,44 @@ class TerminalChessGUI:
 				print("Draw by fifty-move rule.")
 			elif self.board.is_repetition():
 				print("Draw by threefold repetition.")
-			pgn_game = chess.pgn.Game()
-			pgn_game.headers["White"] = white_name
-			pgn_game.headers["Black"] = black_name
-			pgn_game.headers["Date"] = datetime.now().strftime("%Y.%m.%d")
-			pgn_game.headers["Result"] = result
-			pgn_game.headers["Variant"] = self.variant.display_name
-			pgn_game.setup(self.variant.create_board())
-			node = pgn_game
-			for move in self.board.move_stack:
-				node = node.add_variation(move)
-			pgn_string = str(pgn_game)
-			self._post_game(pgn_string)
+			self._post_game(self._build_pgn(white_name, black_name, result))
+
+	def _start_conditional_premove(self) -> None:
+		"""Start speculative work only after Aurora's move is on the board."""
+		self._cancel_conditional_premove()
+		if self.board.is_game_over():
+			return
+		start = getattr(self.engine, "start_conditional_premove_planning", None)
+		if callable(start):
+			self._premove_session = start(self.board)
+
+	def _resolve_conditional_premove(self, opponent_move: chess.Move) -> Optional[chess.Move]:
+		"""Stop opponent-time work and resolve its exact completed response."""
+		session = self._premove_session
+		if session is not None:
+			cancel = getattr(self.engine, "cancel_conditional_premove_planning", None)
+			if callable(cancel):
+				cancel(wait=True)
+			else:
+				session.cancel(wait=True)
+			response = session.resolve(self.board, opponent_move)
+			self.conditional_premove = session.snapshot()
+			self._premove_session = None
+			return response
+		premove = self.conditional_premove
+		self.conditional_premove = None
+		return premove.resolve(self.board, opponent_move) if premove is not None else None
+
+	def _cancel_conditional_premove(self) -> Optional[ConditionalPremove]:
+		"""Cancel and clear all speculative state owned by terminal play."""
+		session = self._premove_session
+		self._premove_session = None
+		if session is not None:
+			cancel = getattr(self.engine, "cancel_conditional_premove_planning", None)
+			self.conditional_premove = cancel(wait=True) if callable(cancel) else session.cancel(wait=True)
+		snapshot = self.conditional_premove
+		self.conditional_premove = None
+		return snapshot
 
 	def get_player_move(self) -> Any:
 		"""Get a move from the player."""
@@ -146,12 +200,26 @@ class TerminalChessGUI:
 				return None
 
 	def _display_game_state(self, last_move: Optional[chess.Move] = None,
-							flipped: bool = False) -> None:
+						flipped: bool = False) -> None:
 		"""Clear screen and display current game state."""
 		os.system('cls' if os.name == 'nt' else 'clear')
 		print("\n" + self.display.render_board(self.board, flipped=flipped, last_move=last_move) + "\n")
 		if self.move_history:
 			print("History: " + self.display.render_move_history(self.move_history, len(self.move_history)))
+
+	def _build_pgn(self, white_name: str, black_name: str, result: str) -> str:
+		"""Build a PGN whose setup is the exact board used to start this game."""
+		pgn_game = chess.pgn.Game()
+		pgn_game.headers["White"] = white_name
+		pgn_game.headers["Black"] = black_name
+		pgn_game.headers["Date"] = datetime.now().strftime("%Y.%m.%d")
+		pgn_game.headers["Result"] = result
+		pgn_game.headers["Variant"] = self.variant.display_name
+		pgn_game.setup(self.initial_board.copy(stack=False))
+		node: chess.pgn.GameNode = pgn_game
+		for move in self.board.move_stack:
+			node = node.add_variation(move)
+		return str(pgn_game)
 
 	def _post_game(self, pgn: str) -> None:
 		"""Handle post-game actions."""

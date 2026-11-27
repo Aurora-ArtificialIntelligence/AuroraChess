@@ -3,7 +3,7 @@
 from __future__ import annotations
 import tempfile
 import torch
-import chess
+from aurorachess import rules as chess
 from aurorachess.model import create_model
 from aurorachess.training.trainer import Trainer
 from aurorachess.training.mentor import StockfishMentor
@@ -127,3 +127,25 @@ def test_stockfish_mentor_decay_schedule():
 def test_disabled_stockfish_mentor_does_not_start_an_engine():
 	mentor = StockfishMentor(MentorConfig(enabled=False), BoardEncoder(), MoveEncoder())
 	assert not mentor.is_available()
+
+def test_stockfish_mentor_configures_requested_threads(monkeypatch):
+	"""The documented mentor thread count reaches the external UCI process."""
+	class FakeEngine:
+		options = {"Threads": object()}
+		def __init__(self):
+			self.configured = {}
+		def configure(self, options):
+			self.configured.update(options)
+		def quit(self):
+			pass
+	fake_engine = FakeEngine()
+	monkeypatch.setattr("aurorachess.training.mentor.os.path.exists", lambda _path: True)
+	monkeypatch.setattr("aurorachess.training.mentor.UCIClient", lambda _path: fake_engine)
+	mentor = StockfishMentor(
+		MentorConfig(enabled=True, stockfish_path="/fake/stockfish", threads=4),
+		BoardEncoder(),
+		MoveEncoder(),
+	)
+	assert mentor.is_available()
+	assert fake_engine.configured["Threads"] == 4
+	mentor.close()

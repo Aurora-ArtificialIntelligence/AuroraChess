@@ -1,6 +1,7 @@
 """Unit tests for AuroraChess benchmark module."""
 
 from __future__ import annotations
+from aurorachess.config import MCTSConfig
 from aurorachess.evaluation.benchmark import run_benchmarks
 
 # -------------------------------------------------------------------------
@@ -9,12 +10,19 @@ from aurorachess.evaluation.benchmark import run_benchmarks
 
 def test_run_benchmarks():
 	"""Test running benchmarks with low eval count."""
-	results = run_benchmarks(model_path="mock", device="cpu", num_evals=2, num_simulations=2)
+	results = run_benchmarks(
+		model_path="mock",
+		device="cpu",
+		num_evals=2,
+		num_simulations=2,
+		mcts_config=MCTSConfig(leaf_batch_size=2),
+	)
 	assert isinstance(results, dict)
 	assert "device" in results
 	assert "boards_per_sec" in results
 	assert set(results["batch_profiles"]) == {"1", "2"}
 	assert results["batch_profiles"]["2"]["average_leaves_per_forward"] >= 1.0
+	assert results["batch_profiles"]["1"]["average_leaves_per_forward"] > 1.0
 	assert "evals_per_sec" in results
 	assert "batched_evals_per_sec" in results
 	assert "mcts_nps" in results

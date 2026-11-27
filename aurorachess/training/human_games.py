@@ -3,15 +3,15 @@
 from __future__ import annotations
 import io
 import uuid
-import chess
+from aurorachess import rules as chess
 import torch
 import logging
-import chess.pgn
 from pathlib import Path
 from typing import Union
+from aurorachess.errors import TrainingError
 from aurorachess.self_play.worker import TrainingSample
 from aurorachess.environment.board import BoardEncoder, MoveEncoder
-from aurorachess.score import result_to_centipawns
+from aurorachess.environment.encoding import PositionEncoder
 
 logger = logging.getLogger(__name__)
 
@@ -22,23 +22,23 @@ logger = logging.getLogger(__name__)
 class HumanGameProcessor:
 	"""Processes human-played games into training data."""
 
-	def __init__(self, board_encoder: BoardEncoder, move_encoder: MoveEncoder):
+	def __init__(self, board_encoder: BoardEncoder | PositionEncoder, move_encoder: MoveEncoder):
 		"""Initialise the human game processor."""
 		self.board_encoder = board_encoder
 		self.move_encoder = move_encoder
 
 	def _parse_result(self, result: str, turn: chess.Color) -> float:
-		"""Parse a PGN result into a centipawn mate score for the current turn."""
+		"""Parse a PGN result into a bounded outcome for the current turn."""
 		if result == '1-0':
-			return result_to_centipawns(1.0 if turn == chess.WHITE else -1.0)
+			return 1.0 if turn == chess.WHITE else -1.0
 		elif result == '0-1':
-			return result_to_centipawns(-1.0 if turn == chess.WHITE else 1.0)
+			return -1.0 if turn == chess.WHITE else 1.0
 		else:
 			return 0.0
 
 	def pgn_to_training_data(self, pgn_path: Union[str, Path]) -> list[TrainingSample]:
 		"""Convert a PGN file to training samples."""
-		samples = []
+		samples: list[TrainingSample] = []
 		try:
 			with open(pgn_path, 'r', encoding='utf-8') as f:
 				while True:
@@ -46,13 +46,19 @@ class HumanGameProcessor:
 					if game is None:
 						break
 					samples.extend(self._process_game(game))
-		except Exception as e:
-			logger.error("[ERR-TRN-004] PGNParseError: Failed to parse PGN file %s: %s", pgn_path, e)
+		except (OSError, UnicodeError, ValueError) as error:
+			raise TrainingError(
+				message="Human-game PGN input could not be parsed completely.",
+				code="ERR-TRN-004",
+				details=f"Parsing '{pgn_path}' failed after {len(samples)} samples: {error}",
+				context={"pgn_path": str(pgn_path), "partial_samples": len(samples)},
+				resolution="Correct or remove the malformed PGN before retrying; partial imports are not accepted.",
+			) from error
 		return samples
 
 	def pgn_string_to_training_data(self, pgn_string: str) -> list[TrainingSample]:
 		"""Convert a PGN string to training samples."""
-		samples = []
+		samples: list[TrainingSample] = []
 		try:
 			f = io.StringIO(pgn_string)
 			while True:
@@ -60,13 +66,19 @@ class HumanGameProcessor:
 				if game is None:
 					break
 				samples.extend(self._process_game(game))
-		except Exception as e:
-			logger.error("[ERR-TRN-004] PGNParseError: Failed to parse PGN string: %s", e)
+		except (OSError, UnicodeError, ValueError) as error:
+			raise TrainingError(
+				message="Human-game PGN text could not be parsed completely.",
+				code="ERR-TRN-004",
+				details=f"Parsing failed after {len(samples)} samples: {error}",
+				context={"partial_samples": len(samples)},
+				resolution="Correct the malformed PGN before retrying; partial imports are not accepted.",
+			) from error
 		return samples
 
 	def _process_game(self, game: chess.pgn.Game) -> list[TrainingSample]:
 		"""Process a single game into training samples."""
-		samples = []
+		samples: list[TrainingSample] = []
 		board = game.board()
 		result_str = game.headers.get("Result", "*")
 		if result_str == "*":
@@ -89,7 +101,7 @@ class HumanGameProcessor:
 	def load_game_directory(self, dir_path: Union[str, Path]) -> list[TrainingSample]:
 		"""Load all PGN files from a directory."""
 		dir_path = Path(dir_path)
-		samples = []
+		samples: list[TrainingSample] = []
 		if not dir_path.exists() or not dir_path.is_dir():
 			logger.warning("Directory %s does not exist or is not a directory.", dir_path)
 			return samples

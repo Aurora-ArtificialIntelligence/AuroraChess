@@ -1,5 +1,6 @@
 """Training module for AuroraChess."""
 
+from __future__ import annotations
 from aurorachess.training.trainer import Trainer
 from aurorachess.training.pipeline import TrainingPipeline
 from aurorachess.training.mentor import StockfishMentor

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import math
-import chess
+from aurorachess import rules as chess
 from typing import Dict, Optional, Tuple
 
 # -------------------------------------------------------------------------
@@ -14,7 +14,8 @@ class MCTSNode:
 
 	__slots__ = [
 		'visit_count', 'total_value', 'prior', 'children',
-		'parent', 'move', 'is_terminal', 'terminal_value', 'depth'
+		'parent', 'move', 'is_terminal', 'terminal_value', 'depth',
+		'virtual_visit_count', 'virtual_value'
 	]
 
 	def __init__(self, prior: float = 0.0, move: Optional[chess.Move] = None,
@@ -29,6 +30,8 @@ class MCTSNode:
 		self.is_terminal: bool = False
 		self.terminal_value: Optional[float] = None
 		self.depth: int = depth
+		self.virtual_visit_count: int = 0
+		self.virtual_value: float = 0.0
 
 	def get_max_depth(self) -> int:
 		"""Get maximum depth of the search tree rooted at this node."""
@@ -55,19 +58,38 @@ class MCTSNode:
 		parent_visits = max(1, self.visit_count)
 		exploration_factor = c_puct * math.sqrt(parent_visits)
 		for move, child in self.children.items():
-			if child.visit_count > 0:
+			effective_visits = child.visit_count + child.virtual_visit_count
+			if effective_visits > 0:
 				# Values are recorded from the perspective of the player to move at
 				# each node. A child therefore represents the opponent's perspective.
-				q = -child.total_value / child.visit_count
+				q = -(child.total_value + child.virtual_value) / effective_visits
 			else:
 				q = fpu_value
-			u = exploration_factor * child.prior / (1 + child.visit_count)
+			u = exploration_factor * child.prior / (1 + effective_visits)
 			score = q + u
 			if score > best_score:
 				best_score = score
 				best_move = move
 				best_child = child
-		if __debug__:
-			assert best_move is not None
-			assert best_child is not None
+		if best_move is None or best_child is None:
+			raise RuntimeError("Expanded MCTS node did not contain a selectable child.")
 		return best_move, best_child
+
+	def apply_virtual_loss(self, amount: float) -> None:
+		"""Temporarily discourage another parallel selection from choosing this node."""
+		self.virtual_visit_count += 1
+		self.virtual_value += amount
+
+	def revert_virtual_loss(self, amount: float) -> None:
+		"""Remove one temporary virtual-loss reservation."""
+		if self.virtual_visit_count <= 0:
+			from aurorachess.errors import MCTSError
+			raise MCTSError(
+				message="Cannot release an unreserved MCTS virtual loss.",
+				code="ERR-MCT-004",
+				details="The node has no outstanding virtual visit reservation.",
+				context={"move": self.move.uci() if self.move is not None else None, "depth": self.depth},
+				resolution="Balance every parallel leaf reservation with exactly one release before applying its value.",
+			)
+		self.virtual_visit_count -= 1
+		self.virtual_value -= amount

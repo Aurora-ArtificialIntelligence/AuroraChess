@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 import random
-import chess
-import chess.variant
+from aurorachess import rules as chess
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping
@@ -26,6 +25,7 @@ class VariantDefinition:
 	input_planes: int = 20
 	policy_size: int = 4672
 	stockfish_supported: bool = False
+	fairy_stockfish_variant: str | None = None
 	has_pockets: bool = False
 	has_check_counters: bool = False
 	has_king_promotions: bool = False
@@ -43,12 +43,12 @@ def _create_chess960_board() -> chess.Board:
 VARIANTS: tuple[VariantDefinition, ...] = (
 	VariantDefinition("standard", "Standard", ("chess", "classical"), chess.Board, 64.0, stockfish_supported=True),
 	VariantDefinition("chess960", "Chess960", ("chess-960", "fischer-random", "fischer random", "frc", "960"), _create_chess960_board, 16.0, stockfish_supported=True),
-	VariantDefinition("antichess", "Antichess", ("anti-chess", "anti chess", "anti", "giveaway"), chess.variant.AntichessBoard, 8.0, policy_size=4864, has_king_promotions=True),
-	VariantDefinition("atomic", "Atomic", ("atomic-chess", "atomic chess", "atom"), chess.variant.AtomicBoard, 4.0),
-	VariantDefinition("crazyhouse", "Crazyhouse", ("crazy-house", "crazy house", "zh"), chess.variant.CrazyhouseBoard, 2.0, input_planes=32, policy_size=4992, has_pockets=True),
-	VariantDefinition("three-check", "Three-Check", ("threecheck", "three check", "3check", "3-check", "3 check"), chess.variant.ThreeCheckBoard, 1.5, input_planes=22, has_check_counters=True),
-	VariantDefinition("king-of-the-hill", "King of the Hill", ("kingofthehill", "king of the hill", "koth"), chess.variant.KingOfTheHillBoard, 1.0),
-	VariantDefinition("racing-kings", "Racing Kings", ("racingkings", "racing kings", "racing", "race"), chess.variant.RacingKingsBoard, 0.5),
+	VariantDefinition("antichess", "Antichess", ("anti-chess", "anti chess", "anti", "giveaway"), chess.variant.AntichessBoard, 8.0, policy_size=4864, fairy_stockfish_variant="antichess", has_king_promotions=True),
+	VariantDefinition("atomic", "Atomic", ("atomic-chess", "atomic chess", "atom"), chess.variant.AtomicBoard, 4.0, fairy_stockfish_variant="atomic"),
+	VariantDefinition("crazyhouse", "Crazyhouse", ("crazy-house", "crazy house", "zh"), chess.variant.CrazyhouseBoard, 2.0, input_planes=32, policy_size=4992, fairy_stockfish_variant="crazyhouse", has_pockets=True),
+	VariantDefinition("three-check", "Three-Check", ("threecheck", "three check", "3check", "3-check", "3 check"), chess.variant.ThreeCheckBoard, 1.5, input_planes=22, fairy_stockfish_variant="3check", has_check_counters=True),
+	VariantDefinition("king-of-the-hill", "King of the Hill", ("kingofthehill", "king of the hill", "koth"), chess.variant.KingOfTheHillBoard, 1.0, fairy_stockfish_variant="kingofthehill"),
+	VariantDefinition("racing-kings", "Racing Kings", ("racingkings", "racing kings", "racing", "race"), chess.variant.RacingKingsBoard, 0.5, fairy_stockfish_variant="racingkings"),
 )
 
 _BY_NAME = {variant.name: variant for variant in VARIANTS}
@@ -77,7 +77,7 @@ def built_in_variants() -> tuple[VariantDefinition, ...]:
 	"""Return built-in variants in all-training priority order."""
 	return VARIANTS
 
-def choose_training_variant(weights: Mapping[str, float] | None = None) -> VariantDefinition:
+def choose_training_variant(weights: Mapping[str, float] | None = None, *, rng: random.Random | None = None) -> VariantDefinition:
 	"""Select a built-in variant using central or configured training weights."""
 	variants = built_in_variants()
 	resolved_weights = [float((weights or {}).get(variant.name, variant.training_weight)) for variant in variants]
@@ -90,7 +90,7 @@ def choose_training_variant(weights: Mapping[str, float] | None = None) -> Varia
 			context={"weights": dict(weights or {})},
 			resolution="Set non-negative weights and leave at least one built-in variant above zero.",
 		)
-	return random.choices(variants, weights=resolved_weights, k=1)[0]
+	return (rng or random).choices(variants, weights=resolved_weights, k=1)[0]
 
 # -------------------------------------------------------------------------
 # Model Storage Resolution

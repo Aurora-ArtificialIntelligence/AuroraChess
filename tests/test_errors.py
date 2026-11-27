@@ -1,7 +1,7 @@
 """Tests for AuroraChess error handling, custom exception hierarchy, and error code system."""
 
 from __future__ import annotations
-import chess
+from aurorachess import rules as chess
 import torch
 import pytest
 from aurorachess.checkpoints.manager import CheckpointManager

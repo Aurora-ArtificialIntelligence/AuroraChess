@@ -1,7 +1,7 @@
 """Random position generation for self-play diversity in AuroraChess."""
 
 from __future__ import annotations
-import chess
+from aurorachess import rules as chess
 import random
 from typing import List
 from aurorachess.variants import VariantDefinition, get_variant
