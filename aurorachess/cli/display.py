@@ -1,6 +1,7 @@
 """Board display utilities for the AuroraChess terminal CLI."""
 
 from __future__ import annotations
+from textwrap import wrap
 from aurorachess import rules as chess
 from typing import Any, Optional, TYPE_CHECKING
 from aurorachess.score import centipawns_to_value, format_centipawns
@@ -78,6 +79,49 @@ class BoardDisplay:
 		output.append(file_labels)
 		return "\n".join(output)
 
+	@classmethod
+	def render_reasoning(cls, board_text: str, history: list[str], width: int) -> str:
+		"""Show the latest reasoning beside the board, or below it on a narrow terminal.
+
+		Args:
+			board_text:
+			  - What it does: Supplies the board to display alongside the reasoning.
+			  - Accepted values: A board rendered by render_board.
+			  - Default: Required.
+			history:
+			  - What it does: Supplies the explanations in chronological order.
+			  - Accepted values: A list of reasoning messages, which may be empty.
+			  - Default: Required.
+			width:
+			  - What it does: Sets the available terminal columns.
+			  - Accepted values: A positive integer.
+			  - Default: Required.
+
+		Examples:
+			display.render_reasoning(display.render_board(board), ["I chose e4."], 80)
+		"""
+		if not history:
+			return board_text
+		board_width = 3 + 8 * cls.SQUARE_WIDTH
+		gap = "   "
+		heading = "Reasoning ('reasoning' for all)"
+		panel_width = width - board_width - len(gap)
+		if panel_width < len(heading):
+			return "\n".join([board_text, "", *wrap(heading, width=width), *wrap(history[-1], width=width)])
+		board_lines = board_text.splitlines()
+		recent_thoughts: list[list[str]] = []
+		rows_left = len(board_lines) - 1
+		for thought in reversed(history):
+			lines = wrap(thought, width=panel_width)
+			if len(lines) > rows_left:
+				break
+			recent_thoughts.append(lines)
+			rows_left -= len(lines)
+		panel = [heading, *(line for lines in reversed(recent_thoughts) for line in lines)]
+		for index, line in enumerate(panel):
+			board_lines[index] += gap + line
+		return "\n".join(board_lines)
+
 	@staticmethod
 	def render_evaluation_bar(centipawns: float, width: int = 30) -> str:
 		"""Render a simple evaluation bar."""
@@ -148,13 +192,19 @@ class BoardDisplay:
 		except (AssertionError, ValueError):
 			move_san = move.uci()
 		features = detect_move_features(board, move)
+		comparison = max(
+			(item for item in children.items() if item[0] != move and getattr(item[1], "visit_count", 0) > 0),
+			key=lambda item: (getattr(item[1], "visit_count", 0), getattr(item[1], "prior", 0.0)),
+			default=None,
+		)
+		comparison_features = detect_move_features(board, comparison[0]) if comparison is not None else None
 		pv = extract_principal_variation(root_node, board, max_depth=5)
 		event = ReasoningEvent(
 			event_type=ReasoningEventType.CANDIDATE_EMERGED,
 			move_uci=move.uci(),
 			move_san=move_san,
 			significance=0.5,
-			reason_codes=features.reason_codes,
+			reason_codes=features.reason_codes_against(comparison_features),
 			principal_variation=tuple(item.uci() for item in pv),
 			evidence=(
 				ReasoningEvidence("objective_move_features", features.to_dict()),

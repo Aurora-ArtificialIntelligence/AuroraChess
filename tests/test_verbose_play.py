@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 import io
+import os
 import sys
 import torch
 import time
 import threading
+import pytest
 from aurorachess import rules as chess
 import argparse
 from dataclasses import replace
@@ -114,6 +116,68 @@ class _TerminalEngine:
 		move = next(iter(board.legal_moves))
 		return PositionEvaluation(0.0, 0.5, move, {move: 1.0}, [move], 1, 1, 0.01)
 
+@pytest.mark.parametrize("mode", [ReasoningMode.FINAL, ReasoningMode.LIVE, ReasoningMode.OFF])
+def test_terminal_reasoning_survives_fast_moves(mode, monkeypatch, tmp_path, capsys):
+	"""Search output stays visible after a redraw, and the player can recall older thoughts."""
+	live_output = []
+
+	class FastEngine(_TerminalEngine):
+		def get_best_move(self, board, *, reasoning, reasoning_callback):
+			assert reasoning == mode
+			move = board.parse_san("e4" if board.fullmove_number == 1 else "Nf3")
+			if reasoning == ReasoningMode.LIVE:
+				reasoning_callback(f"I am considering {board.san(move)}.")
+				live_output.append(capsys.readouterr().out)
+			if reasoning != ReasoningMode.OFF:
+				reasoning_callback(f"I chose {board.san(move)}.")
+			return move
+	gui = TerminalChessGUI(FastEngine(), BoardDisplay(), human_games_dir=str(tmp_path), reasoning=mode)
+	monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+	monkeypatch.setattr("aurorachess.cli.gui.shutil.get_terminal_size", lambda: os.terminal_size((100, 30)))
+	monkeypatch.setattr("aurorachess.cli.gui.time.sleep", lambda _seconds: None)
+	inputs = iter(("e5", "reasoning", "quit") if mode != ReasoningMode.OFF else ("e5", "quit"))
+
+	def player_input(_prompt):
+		command = next(inputs)
+		output = capsys.readouterr().out
+		if mode == ReasoningMode.OFF:
+			assert "Reasoning" not in output
+			assert "I chose" not in output
+		elif command == "e5":
+			first_frame = output.rsplit("\033[H\033[2J", 1)[-1]
+			assert "Reasoning (" in first_frame
+			assert "1. I chose e4." in first_frame
+		elif command == "reasoning":
+			second_frame = output.rsplit("\033[H\033[2J", 1)[-1]
+			assert "1. I chose e4." in second_frame
+			assert "2. I chose Nf3." in second_frame
+		else:
+			assert "1. I chose e4." in output
+			assert "2. I chose Nf3." in output
+		return command
+
+	monkeypatch.setattr("builtins.input", player_input)
+	gui.play(player_colour=chess.BLACK)
+	assert next(inputs, None) is None
+	assert gui.move_history == ["e4", "e5", "Nf3"]
+	if mode == ReasoningMode.LIVE:
+		assert len(live_output) == 2
+		assert "I am considering e4." in live_output[0]
+		assert "I am considering Nf3." in live_output[1]
+
+def test_reasoning_panel_fits_terminal_width_and_shows_the_latest_thought():
+	"""Keep the latest message visible when the full transcript exceeds the panel."""
+	display = BoardDisplay()
+	board_text = display.render_board(chess.Board())
+	history = [f"Earlier thought {index}." for index in range(20)] + ["Latest explanation."]
+	wide = display.render_reasoning(board_text, history, width=80)
+	assert len(wide.splitlines()) == len(board_text.splitlines())
+	assert "Latest explanation." in wide.splitlines()[-1]
+	assert "Earlier thought 0." not in wide
+	narrow = display.render_reasoning(board_text, history, width=50)
+	assert narrow.startswith(board_text + "\n")
+	assert narrow.endswith("Latest explanation.")
+
 def test_terminal_play_hides_raw_diagnostics_by_default(monkeypatch, tmp_path, capsys):
 	"""Ordinary play does not perform or print a second diagnostic search."""
 	engine = _TerminalEngine()
@@ -140,7 +204,8 @@ def test_terminal_play_prints_raw_diagnostics_only_when_requested(monkeypatch, t
 	assert "Eval:" in output
 	assert "Nodes:" in output
 
-def test_terminal_plays_primary_move_before_background_premoves(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("show_pondering", [False, True])
+def test_terminal_plays_primary_move_before_background_premoves(monkeypatch, tmp_path, capsys, show_pondering):
 	"""Terminal input overlaps planning and an exact ready response executes automatically."""
 	events = []
 	published = threading.Event()
@@ -152,12 +217,18 @@ def test_terminal_plays_primary_move_before_background_premoves(monkeypatch, tmp
 		def get_best_move(self, board, **kwargs):
 			events.append(("primary", board.fen()))
 			return chess.Move.from_uci("e2e4")
-		def start_conditional_premove_planning(self, board):
+		def start_conditional_premove_planning(self, board, *, on_response=None):
 			events.append(("premove_started", board.peek().uci()))
 			session = ConditionalPremoveSession(board, confidence=0.9, generation=len(events))
 			def work(active):
 				if len(board.move_stack) == 1:
-					active.publish(chess.Move.from_uci("e7e5"), chess.Move.from_uci("g1f3"))
+					reply = chess.Move.from_uci("e7e5")
+					response = chess.Move.from_uci("g1f3")
+					if on_response is not None:
+						on_response(reply, chess.Move.from_uci("f1c4"), False)
+					active.publish(reply, response)
+					if on_response is not None:
+						on_response(reply, response, True)
 					published.set()
 				while not active.should_stop():
 					time.sleep(0.001)
@@ -168,7 +239,7 @@ def test_terminal_plays_primary_move_before_background_premoves(monkeypatch, tmp
 			self.active = None
 			return session.cancel(wait=wait) if session is not None else None
 	engine = PremoveEngine()
-	gui = TerminalChessGUI(engine, BoardDisplay(), human_games_dir=str(tmp_path))
+	gui = TerminalChessGUI(engine, BoardDisplay(), human_games_dir=str(tmp_path), show_pondering=show_pondering)
 	move_calls = 0
 	def player_move():
 		nonlocal move_calls
@@ -184,7 +255,10 @@ def test_terminal_plays_primary_move_before_background_premoves(monkeypatch, tmp
 	gui.play(player_colour=chess.BLACK)
 	assert [event[0] for event in events[:3]] == ["primary", "premove_started", "opponent_input"]
 	assert [move.uci() for move in gui.board.move_stack] == ["e2e4", "e7e5", "g1f3"]
-	assert "executes its conditional premove" in capsys.readouterr().out
+	output = capsys.readouterr().out
+	assert "executes its conditional premove" in output
+	assert ("Pondering. If you play e5, I'd initially play Bc4." in output) == show_pondering
+	assert ("Pondering. If you play e5, I'd now play Nf3." in output) == show_pondering
 
 def test_chess960_pgn_retains_the_exact_game_start(tmp_path):
 	"""PGN setup never samples a second Chess960 position during export."""

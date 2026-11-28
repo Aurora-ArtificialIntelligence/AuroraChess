@@ -255,6 +255,7 @@ def configure_logging(
 	if console_enabled:
 		console_handler = logging.StreamHandler()
 		console_handler.setLevel(resolved_console_level)
+		console_handler.addFilter(lambda record: not getattr(record, "file_only", False))
 		console_handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s"))
 		root_logger.addHandler(console_handler)
 	_session_id.set(session_id)

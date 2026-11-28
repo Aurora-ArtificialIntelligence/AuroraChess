@@ -129,7 +129,9 @@ The `--reasoning` modes are available in terminal play and position analysis:
 | `final` | One concise, evidence-backed retrospective after each engine move |
 | `live` | Selected non-repetitive search thoughts, followed by the retrospective |
 
-`--verbose` is retained in terminal play as a deprecated alias for `--reasoning live`. Reasoning text is derived from MCTS snapshots and objectively checked move features. Detailed visits, priors, values, and provenance stay in DEBUG logs unless terminal play is explicitly started with `--diagnostics`.
+`--verbose` is retained in terminal play as a deprecated alias for `--reasoning live`. Move explanations draw on search comparisons and verified consequences from the lines examined. Detailed visits, priors, values, and provenance stay in DEBUG logs unless terminal play is explicitly started with `--diagnostics`.
+
+Run `aurorachess play --show-pondering` to see up to three likely replies AuroraChess is preparing for during your turn, along with any changes to its planned responses. Pondering output is off by default and can be enabled independently of `--reasoning`.
 
 ### Position analysis
 

@@ -43,6 +43,22 @@ class MoveFeatures:
 			"preserves_castling": self.preserves_castling,
 		}
 
+	def reason_codes_against(self, alternative: MoveFeatures | None) -> tuple[str, ...]:
+		"""Return verified move features absent from a searched alternative.
+
+		Args:
+			alternative:
+			  - What it does: Provides the comparison move's features.
+			  - Accepted values: Detected features or None if no comparison is available.
+			  - Default: Required.
+
+		Examples:
+			MoveFeatures(gives_check=True).reason_codes_against(MoveFeatures())
+		"""
+		if alternative is None:
+			return ()
+		return tuple(code for code in self.reason_codes if not getattr(alternative, code))
+
 
 def detect_move_features(board: chess.Board, move: chess.Move) -> MoveFeatures:
 	"""Detect conservative, directly verifiable properties of a legal move."""
@@ -53,12 +69,15 @@ def detect_move_features(board: chess.Board, move: chess.Move) -> MoveFeatures:
 	is_castling = board.is_castling(move)
 	is_promotion = move.promotion is not None
 	side = board.turn
-	had_castling = board.has_kingside_castling_rights(side) or board.has_queenside_castling_rights(side)
+	had_kingside = board.has_kingside_castling_rights(side)
+	had_queenside = board.has_queenside_castling_rights(side)
 	after = board.copy(stack=False)
 	after.push(move)
 	gives_check = after.is_check()
-	preserves_castling = had_castling and (
-		after.has_kingside_castling_rights(side) or after.has_queenside_castling_rights(side)
+	preserves_castling = (
+		(had_kingside or had_queenside)
+		and (not had_kingside or after.has_kingside_castling_rights(side))
+		and (not had_queenside or after.has_queenside_castling_rights(side))
 	)
 	return MoveFeatures(
 		gives_check=gives_check,

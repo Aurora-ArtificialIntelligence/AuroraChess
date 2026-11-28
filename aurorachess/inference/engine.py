@@ -11,7 +11,7 @@ from aurorachess import rules as chess
 from pathlib import Path
 from dataclasses import dataclass, replace
 from concurrent.futures import CancelledError, TimeoutError as FutureTimeoutError
-from typing import Any, Optional, Dict, List, Tuple, Sequence, cast
+from typing import Any, Callable, Optional, Dict, List, Tuple, Sequence, cast
 from aurorachess.config import ModelConfig, DifficultyConfig, MCTSConfig
 from aurorachess.config.device import DeviceManager
 from aurorachess.score import MATE_CENTIPAWNS, VALUE_SCALE_CENTIPAWNS, centipawns_to_value
@@ -393,6 +393,7 @@ class InferenceEngine:
 			logging.INFO,
 			"inference.premove_planning_retired" if was_done else "inference.premove_planning_cancelled",
 			"Retired completed conditional premove planning." if was_done else "Cancelled conditional premove planning.",
+			file_only=True,
 			generation=session.generation,
 			waited=wait,
 			proposed_responses=len(snapshot.responses),
@@ -463,6 +464,11 @@ class InferenceEngine:
 		finally:
 			self.mcts.config.depth = original_depth
 		selection_basis = "search"
+		sampled = temp >= 1e-3 and not getattr(self.mcts.config, "deterministic", False)
+		if getattr(self.mcts, "last_control_action", None) == SearchAction.DIRECT_POLICY:
+			selection_basis = "direct_policy_sample" if sampled else "direct_policy"
+		elif sampled:
+			selection_basis = "search_sample"
 		rand_prob = getattr(self.difficulty_config, 'get_random_move_probability', lambda: 0.0)()
 		if rand_prob > 0 and random.random() < rand_prob:
 			legal_moves = list(board.legal_moves)
@@ -536,12 +542,33 @@ class InferenceEngine:
 		self,
 		board: chess.Board,
 		minimum_confidence: float = 0.70,
+		*,
+		on_response: Optional[Callable[[chess.Move, chess.Move, bool], None]] = None,
 	) -> Optional[ConditionalPremoveSession]:
-		"""Start unbounded next-reply planning after the primary move has been played."""
+		"""Start next-reply planning after the primary move has been played.
+
+		Args:
+			board:
+			  - What it does: Supplies the position before the opponent's turn.
+			  - Accepted values: An AuroraChess board.
+			  - Default: Required.
+			minimum_confidence:
+			  - What it does: Sets the controller threshold for starting planning.
+			  - Accepted values: A confidence between 0 and 1.
+			  - Default: 0.70.
+			on_response:
+			  - What it does: Receives each published reply and response, with whether MCTS refined it.
+			  - Accepted values: A worker-thread callback or None.
+			  - Default: None.
+
+		Examples:
+			engine.start_conditional_premove_planning(board)
+		"""
 		return self._start_conditional_premove_planning(
 			board,
 			minimum_confidence=minimum_confidence,
 			likely_replies=None,
+			on_response=on_response,
 		)
 
 	def _start_conditional_premove_planning(
@@ -550,6 +577,7 @@ class InferenceEngine:
 		*,
 		minimum_confidence: float,
 		likely_replies: Optional[Sequence[chess.Move]],
+		on_response: Optional[Callable[[chess.Move, chess.Move, bool], None]] = None,
 	) -> Optional[ConditionalPremoveSession]:
 		"""Create and publish one background planning generation."""
 		self.cancel_conditional_premove_planning(wait=True)
@@ -568,13 +596,14 @@ class InferenceEngine:
 			logging.INFO,
 			"inference.premove_planning_started",
 			"Started conditional premove planning after the primary move.",
+			file_only=True,
 			generation=generation,
 			position_fen=position.fen(),
 			confidence=confidence,
 			legal_replies=len(list(position.legal_moves)),
 		)
 		session.start(
-			lambda active: self._plan_conditional_premoves(active, position, eligible_replies),
+			lambda active: self._plan_conditional_premoves(active, position, eligible_replies, on_response),
 			name=f"aurorachess-premove-{generation}",
 		)
 		return session
@@ -585,6 +614,7 @@ class InferenceEngine:
 		session: ConditionalPremoveSession,
 		board: chess.Board,
 		likely_replies: Optional[Sequence[chess.Move]],
+		on_response: Optional[Callable[[chess.Move, chess.Move, bool], None]],
 	) -> None:
 		"""Publish fast responses for all replies, then refine them with isolated MCTS."""
 		cancelled = False
@@ -630,6 +660,8 @@ class InferenceEngine:
 						continue
 					response = max(legal_responses, key=lambda move: policy.get(move, 0.0))
 					if session._publish_validated(reply, response):
+						if on_response is not None:
+							on_response(reply, response, False)
 						log_event(
 							logger,
 							logging.DEBUG,
@@ -675,6 +707,8 @@ class InferenceEngine:
 					continue
 				response = max(visit_distribution, key=lambda move: visit_distribution[move])
 				if session._publish_validated(reply, response):
+					if on_response is not None:
+						on_response(reply, response, True)
 					log_event(
 						logger,
 						logging.DEBUG,
@@ -703,6 +737,7 @@ class InferenceEngine:
 				logging.INFO,
 				"inference.premove_planning_finished",
 				"Finished conditional premove planning.",
+				file_only=True,
 				generation=session.generation,
 				cancelled=cancelled or session.should_stop(),
 				proposed_responses=len(snapshot.responses),

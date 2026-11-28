@@ -13,12 +13,16 @@ from aurorachess.reasoning.events import (
 	ReasoningMode,
 	ReasoningTrace,
 )
-from aurorachess.reasoning.features import MoveFeatures, detect_move_features
+from aurorachess.reasoning.features import detect_move_features
 from aurorachess.reasoning.pv import extract_principal_variation
 from aurorachess.reasoning.renderer import render_event, render_retrospective
 
 logger = logging.getLogger(__name__)
 _VISIT_SHARE_CHANGE_THRESHOLD = 0.12
+_PIECE_NAMES = {
+	chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+	chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king",
+}
 
 
 # -------------------------------------------------------------------------
@@ -156,6 +160,8 @@ class SearchReasoningObserver:
 		self.trace.events.append(selection_event)
 		self.trace.selected_move_uci = selected_move.uci()
 		self.trace.retrospective = render_retrospective(self.trace)
+		if selection_basis != "difficulty_randomisation":
+			self.trace.retrospective += self._explain_line(selection_event)
 		self._log_event(selection_event, displayed=False)
 		log_event(
 			logger,
@@ -238,6 +244,13 @@ class SearchReasoningObserver:
 	) -> ReasoningEvent:
 		"""Build an event whose explanatory claims all have explicit evidence."""
 		features = detect_move_features(board, candidate.move)
+		comparison = None if event_type == ReasoningEventType.MOVE_SELECTED else alternative
+		if comparison is None or comparison.visits <= 0:
+			comparison = next(
+				(other for other in self._candidates(root_node) if other.move != candidate.move and other.visits > 0),
+				None,
+			)
+		comparison_features = detect_move_features(board, comparison.move) if comparison is not None else None
 		move_san = self._san(board, candidate.move)
 		alternative_san = self._san(board, alternative.move) if alternative is not None else None
 		pv = extract_principal_variation(root_node, board, max_depth=6)
@@ -247,6 +260,11 @@ class SearchReasoningObserver:
 			"candidate_visit_share": candidate.share,
 			"candidate_prior": candidate.prior,
 			"candidate_value": candidate.value,
+			"feature_comparison_move": comparison.move.uci() if comparison is not None else None,
+			"comparison_san": self._san(board, comparison.move) if comparison is not None else None,
+			"comparison_visits": comparison.visits if comparison is not None else 0,
+			"candidate_value_advantage": comparison.value - candidate.value if comparison is not None else None,
+			"only_legal_move": comparison is None and len(list(board.legal_moves)) == 1,
 			"current_depth": current_depth,
 			"target_depth": target_depth,
 			"root_evaluation": evaluation,
@@ -271,14 +289,46 @@ class SearchReasoningObserver:
 			evidence=(
 				ReasoningEvidence("mcts_root_snapshot", search_facts),
 				ReasoningEvidence("objective_move_features", features.to_dict()),
+				ReasoningEvidence("comparison_move_features", comparison_features.to_dict() if comparison_features is not None else {}),
 				ReasoningEvidence("principal_variation", {"moves": [move.uci() for move in pv]}),
 				ReasoningEvidence("thought_selection", selection_facts),
 			),
-			reason_codes=features.reason_codes,
+			reason_codes=features.reason_codes_against(comparison_features),
 			alternative_uci=alternative.move.uci() if alternative is not None else None,
 			alternative_san=alternative_san,
 			principal_variation=tuple(move.uci() for move in pv),
 		)
+
+	def _explain_line(self, event: ReasoningEvent) -> str:
+		"""Describe a short searched line and its immediate board consequences."""
+		line = event.principal_variation[:3]
+		if len(line) < 2 or line[0] != event.move_uci:
+			return ""
+		moves = [chess.Move.from_uci(move) for move in line]
+		position = self.board.copy(stack=False)
+		text = f" One line was {position.variation_san(moves)}."
+		position.push(moves[0])
+		reply = moves[1]
+		if position.is_capture(reply):
+			side = "White" if position.turn == chess.WHITE else "Black"
+			victim = position.piece_at(reply.to_square)
+			target = f"the {_PIECE_NAMES[victim.piece_type]} on {chess.square_name(reply.to_square)}" if victim else "en passant"
+			text += f" {side} can capture {target} with {position.san(reply)}."
+		position.push(reply)
+		if len(moves) == 3 and not position.is_castling(moves[2]):
+			follow_up = moves[2]
+			follow_up_san = position.san(follow_up)
+			before = position.attacks(follow_up.from_square) if follow_up.drop is None else set()
+			mover = position.turn
+			position.push(follow_up)
+			targets = [
+				(piece.piece_type, square) for square in position.attacks(follow_up.to_square) - before
+				if (piece := position.piece_at(square)) is not None and piece.color != mover and piece.piece_type != chess.KING
+			]
+			if targets:
+				piece_type, square = max(targets)
+				text += f" In that line, {follow_up_san} attacks the {_PIECE_NAMES[piece_type]} on {chess.square_name(square)}."
+		return text
 
 	@staticmethod
 	def _san(board: chess.Board, move: chess.Move) -> str:

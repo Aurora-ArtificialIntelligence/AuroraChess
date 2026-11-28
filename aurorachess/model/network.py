@@ -271,9 +271,9 @@ class ChessNetwork(nn.Module):
 		inputs: NetworkInput,
 		contexts: Optional[Sequence[SearchControlContext]] = None,
 	) -> torch.Tensor:
-		"""Expose fixed-length token construction for diagnostics and focused tests."""
+		"""Construct fixed-length tokens, placing single positions on the model device."""
 		if isinstance(inputs, EncodedPosition):
-			inputs = inputs.as_batch()
+			inputs = inputs.as_batch().to(self.piece_embedding.weight.device)
 		if isinstance(inputs, EncodedPositionBatch):
 			tokens = self._structured_tokens(inputs, contexts)
 		elif isinstance(inputs, torch.Tensor):

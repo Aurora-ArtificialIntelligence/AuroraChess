@@ -144,9 +144,12 @@ def handle_play(args: argparse.Namespace) -> None:
 	)
 	display = BoardDisplay()
 	verbose = getattr(args, 'verbose', False)
-	reasoning = "live" if verbose else getattr(args, "reasoning", "off")
+	reasoning = "live" if verbose else getattr(args, "reasoning", "final")
 	diagnostics = getattr(args, "diagnostics", False)
-	gui = TerminalChessGUI(engine, display, verbose=verbose, reasoning=reasoning, variant=rules_variant, diagnostics=diagnostics)
+	gui = TerminalChessGUI(
+		engine, display, verbose=verbose, reasoning=reasoning, variant=rules_variant,
+		diagnostics=diagnostics, show_pondering=getattr(args, "show_pondering", False),
+	)
 	player_colour = chess.WHITE if args.colour.lower() == 'white' else chess.BLACK
 	try:
 		gui.play(player_colour=player_colour, difficulty=args.difficulty, verbose=verbose, reasoning=reasoning, diagnostics=diagnostics)
@@ -171,7 +174,7 @@ def handle_analyse(args: argparse.Namespace) -> None:
 	"""Handle the 'analyse' command."""
 	target_depth = getattr(args, 'depth', 15)
 	variant = getattr(args, "variant", "standard")
-	reasoning = getattr(args, "reasoning", "off")
+	reasoning = getattr(args, "reasoning", "final")
 	engine = load_engine(args.model, args.device, depth=target_depth, variant=variant)
 	if getattr(args, 'simulations', None) is not None:
 		engine.mcts.config.num_simulations = args.simulations
@@ -339,8 +342,9 @@ def main() -> None:
 			"	--difficulty INT		 Engine strength: integer 0 (weak) to 20 (max) (default: 20)\n"
 			"	-d, --depth INT		  Search depth target per move (default: 15)\n"
 			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n"
-			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: off)\n"
+			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: final; configurable)\n"
 			"	-v, --verbose			Deprecated alias for --reasoning live\n"
+			"	--show-pondering		Show conditional replies during your turn (default: off)\n"
 			"	--diagnostics			Show raw evaluation and search statistics\n\n"
 			"  uci:\n"
 			"	Starts engine in Universal Chess Interface protocol mode for external GUIs.\n"
@@ -349,7 +353,7 @@ def main() -> None:
 			"	fen STRING			   [Required] Board position standard FEN string\n"
 			"	--model PATH			 Model checkpoint file (default: '~/AuroraChess/models/standard/best.pt')\n"
 			"	-d, --depth INT		  MCTS search depth target (default: 15)\n"
-			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: off)\n"
+			"	--reasoning MODE		 Natural-language reasoning: off, final, or live (default: final; configurable)\n"
 			"	--device DEVICE		  Compute device: 'cuda', 'rocm', 'cpu', 'auto' (default: 'auto')\n\n"
 			"  evaluate:\n"
 			"	model1 PATH			  [Required] Path to first model checkpoint file\n"
@@ -554,6 +558,19 @@ def main() -> None:
 			"Examples:\n"
 			"  aurorachess play --colour black --difficulty 10\n"
 			"  aurorachess play --model models/best.pt --verbose\n"
+			"  aurorachess play --reasoning live --show-pondering\n"
+		)
+	)
+	play_parser.add_argument(
+		'--config',
+		type=str,
+		default=None,
+		metavar='PATH',
+		help=(
+			"Path to a JSON or YAML configuration file.\n"
+			"  - What it does: Sets command defaults, including cli.reasoning.\n"
+			"  - Accepted values: Path to a valid JSON or YAML file.\n"
+			"  - Default: The project config.yaml."
 		)
 	)
 	play_parser.add_argument(
@@ -633,13 +650,13 @@ def main() -> None:
 	play_parser.add_argument(
 		'--reasoning',
 		choices=('off', 'final', 'live'),
-		default='off',
+		default=None,
 		metavar='MODE',
 		help=(
 			"Control evidence-backed move explanations.\n"
 			"  - What it does: Selects no narration, a final retrospective, or live thoughts plus the retrospective.\n"
 			"  - Accepted values: \"off\", \"final\", or \"live\".\n"
-			"  - Default: \"off\"."
+			"  - Default: \"final\" (configurable with cli.reasoning)."
 		)
 	)
 	play_parser.add_argument(
@@ -648,6 +665,16 @@ def main() -> None:
 		help=(
 			"Deprecated alias for --reasoning live.\n"
 			"  - What it does: Enables selected live thoughts and the final retrospective.\n"
+			"  - Accepted values: Flag presence (no argument required).\n"
+			"  - Default: False"
+		)
+	)
+	play_parser.add_argument(
+		'--show-pondering',
+		action='store_true',
+		help=(
+			"Show AuroraChess's plans while it waits for your move.\n"
+			"  - What it does: Prints up to three likely replies and any changes to the planned responses.\n"
 			"  - Accepted values: Flag presence (no argument required).\n"
 			"  - Default: False"
 		)
@@ -720,6 +747,18 @@ def main() -> None:
 		)
 	)
 	analyse_parser.add_argument(
+		'--config',
+		type=str,
+		default=None,
+		metavar='PATH',
+		help=(
+			"Path to a JSON or YAML configuration file.\n"
+			"  - What it does: Sets command defaults, including cli.reasoning.\n"
+			"  - Accepted values: Path to a valid JSON or YAML file.\n"
+			"  - Default: The project config.yaml."
+		)
+	)
+	analyse_parser.add_argument(
 		'--model',
 		type=str,
 		default=str(Path.home() / "AuroraChess" / "models" / "standard" / "best.pt"),
@@ -770,13 +809,13 @@ def main() -> None:
 	analyse_parser.add_argument(
 		'--reasoning',
 		choices=('off', 'final', 'live'),
-		default='off',
+		default=None,
 		metavar='MODE',
 		help=(
 			"Control evidence-backed analysis explanations.\n"
 			"  - What it does: Selects no narration, a final retrospective, or live thoughts plus the retrospective.\n"
 			"  - Accepted values: \"off\", \"final\", or \"live\".\n"
-			"  - Default: \"off\"."
+			"  - Default: \"final\" (configurable with cli.reasoning)."
 		)
 	)
 	analyse_parser.add_argument(
@@ -947,6 +986,9 @@ def main() -> None:
 		)
 	)
 	args = parser.parse_args()
+	if args.command in {'play', 'analyse'} and args.reasoning is None:
+		from aurorachess.config import AuroraChessConfig
+		args.reasoning = AuroraChessConfig.load(args.config).cli.reasoning
 	from aurorachess.config import initialise_data_directories
 	from aurorachess.errors import ConfigError
 	try:

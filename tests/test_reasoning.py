@@ -4,6 +4,7 @@ from __future__ import annotations
 from aurorachess import rules as chess
 import torch
 from types import SimpleNamespace
+from aurorachess.cli.display import BoardDisplay
 from aurorachess.mcts.node import MCTSNode
 from aurorachess.reasoning import ReasoningMode, SearchReasoningObserver
 from aurorachess.reasoning.features import detect_move_features
@@ -67,6 +68,50 @@ def test_final_reasoning_emits_only_a_new_retrospective():
 	assert output[0].startswith("I chose")
 	assert "visits" not in output[0].lower()
 
+def test_opening_reasoning_omits_shared_castling_rights():
+	"""After e4, retaining castling rights does not distinguish b5 from e5."""
+	board = chess.Board()
+	board.push_san("e4")
+	b5 = board.parse_san("b5")
+	e5 = board.parse_san("e5")
+	root = _root_with_candidates(b5, e5)
+	root.children[b5].total_value = -3.0
+	reply = chess.Move.from_uci("f1b5")
+	reply_node = MCTSNode(prior=1.0, move=reply, parent=root.children[b5])
+	reply_node.visit_count = 6
+	root.children[b5].children[reply] = reply_node
+	follow_up = chess.Move.from_uci("c8b7")
+	follow_up_node = MCTSNode(prior=1.0, move=follow_up, parent=reply_node)
+	follow_up_node.visit_count = 5
+	reply_node.children[follow_up] = follow_up_node
+	output: list[str] = []
+	observer = SearchReasoningObserver(board, ReasoningMode.LIVE, output.append)
+	event = observer.observe(board, root, 2, 5, 12.0)
+	observer.finish(b5, root)
+	assert event is not None
+	assert event.evidence[1].facts["preserves_castling"]
+	assert "preserves_castling" not in event.reason_codes
+	assert all("castling" not in message for message in output)
+	assert "explored b5 more often than e5" in output[-1]
+	assert "rated the positions after b5 higher on average" in output[-1]
+	assert "One line was 1... b5 2. Bxb5 Bb7." in output[-1]
+	assert "White can capture the pawn on b5 with Bxb5." in output[-1]
+	assert "Bb7 attacks the pawn on e4." in output[-1]
+	assert "castling" not in BoardDisplay.render_thoughts(board, root, 2, 5, 12.0)
+
+def test_reasoning_mentions_castling_rights_when_the_alternative_loses_one():
+	"""A rook move can lose one right while a pawn move retains both."""
+	board = chess.Board("4k3/8/8/8/8/8/4P3/R3K2R w KQ - 0 1")
+	pawn_move = board.parse_san("e4")
+	rook_move = board.parse_san("Rh2")
+	root = _root_with_candidates(pawn_move, rook_move)
+	output: list[str] = []
+	observer = SearchReasoningObserver(board, ReasoningMode.LIVE, output.append)
+	observer.observe(board, root, 2, 5, 12.0)
+	observer.finish(pawn_move, root)
+	assert all("retains its castling rights" in message for message in output)
+	assert all("because" not in message for message in output)
+
 
 def test_difficulty_randomisation_is_explained_without_false_search_claim():
 	"""A deliberately weakened move is not described as the search favourite."""
@@ -80,7 +125,7 @@ def test_difficulty_randomisation_is_explained_without_false_search_claim():
 	observer.finish(d4, root, selection_basis="difficulty_randomisation")
 	assert len(output) == 1
 	assert "difficulty setting" in output[0]
-	assert "first choice" in output[0]
+	assert "at random" in output[0]
 
 
 def test_objective_feature_detector_supports_check_claim():

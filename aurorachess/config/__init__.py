@@ -565,6 +565,29 @@ class DistributedConfig:
 	master_port: int = 29500
 
 # -------------------------------------------------------------------------
+# CLI Configuration
+# -------------------------------------------------------------------------
+
+@dataclass
+class CLIConfig:
+	"""Command-line interface defaults."""
+
+	reasoning: str = "final"
+
+	def __post_init__(self) -> None:
+		if self.reasoning is False:
+			self.reasoning = "off"
+		if self.reasoning not in {"off", "final", "live"}:
+			from aurorachess.errors import ConfigError
+			raise ConfigError(
+				message="Invalid reasoning mode in CLIConfig.",
+				code="ERR-CFG-001",
+				details=f"'reasoning' must be 'off', 'final', or 'live', got {self.reasoning!r}.",
+				context={"reasoning": self.reasoning},
+				resolution="Set cli.reasoning to 'off', 'final', or 'live' in the configuration file.",
+			)
+
+# -------------------------------------------------------------------------
 # Master Configuration Container
 # -------------------------------------------------------------------------
 
@@ -580,6 +603,7 @@ class AuroraChessConfig:
 	mentor: MentorConfig = field(default_factory=MentorConfig)
 	difficulty: DifficultyConfig = field(default_factory=DifficultyConfig)
 	distributed: DistributedConfig = field(default_factory=DistributedConfig)
+	cli: CLIConfig = field(default_factory=CLIConfig)
 
 	checkpoint_dir: str = field(default_factory=lambda: str(get_data_dir() / "models"))
 	device: str = "cuda"
@@ -603,6 +627,7 @@ class AuroraChessConfig:
 			mentor=MentorConfig(**data.get("mentor", {})),
 			difficulty=DifficultyConfig(**data.get("difficulty", {})),
 			distributed=DistributedConfig(**data.get("distributed", {})),
+			cli=CLIConfig(**data.get("cli", {})),
 			checkpoint_dir=data.get("checkpoint_dir", str(get_data_dir() / "models")),
 			device=data.get("device", "cuda"),
 			replay_buffer_dir=data.get("replay_buffer_dir", str(get_data_dir() / "replay_buffer")),
@@ -660,6 +685,7 @@ class AuroraChessConfig:
 			) from e
 
 __all__ = [
+	"CLIConfig",
 	"DifficultyConfig",
 	"DistributedConfig",
 	"EvaluationConfig",

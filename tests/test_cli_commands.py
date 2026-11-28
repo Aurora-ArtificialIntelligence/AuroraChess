@@ -79,8 +79,34 @@ def test_cli_play_defaults_to_automatic_device_selection(monkeypatch, tmp_path):
 		main()
 	args = mock_handle_play.call_args.args[0]
 	assert args.device == "auto"
+	assert args.reasoning == "final"
+	assert args.show_pondering is False
 	for directory_name in ("models/custom", "replay_buffer/standard", "human_games", "logs"):
 		assert (tmp_path / "AuroraChess" / directory_name).is_dir()
+
+def test_cli_play_can_show_pondering_without_reasoning(monkeypatch, tmp_path):
+	"""Pondering output has its own switch."""
+	monkeypatch.setenv("HOME", str(tmp_path))
+	with patch("sys.argv", ["aurorachess", "play", "--show-pondering", "--reasoning", "off"]), \
+		patch("aurorachess.cli.main.print_startup_banner"), \
+		patch("aurorachess.cli.main.handle_play") as mock_handle_play:
+		main()
+	args = mock_handle_play.call_args.args[0]
+	assert args.show_pondering is True
+	assert args.reasoning == "off"
+
+def test_cli_reasoning_default_can_be_changed_in_config(monkeypatch, tmp_path):
+	"""The CLI reads the reasoning default from the selected configuration file."""
+	monkeypatch.setenv("HOME", str(tmp_path))
+	config_path = tmp_path / "custom.yaml"
+	config_path.write_text("cli:\n  reasoning: off\n", encoding="utf-8")
+	with (
+		patch("sys.argv", ["aurorachess", "play", "--config", str(config_path)]),
+		patch("aurorachess.cli.main.print_startup_banner"),
+		patch("aurorachess.cli.main.handle_play") as mock_handle_play,
+	):
+		main()
+	assert mock_handle_play.call_args.args[0].reasoning == "off"
 
 def test_cli_custom_model_play_uses_its_checkpoint_with_standard_rules(monkeypatch, tmp_path):
 	"""A custom PGN model resolves from custom storage without becoming a fake variant."""

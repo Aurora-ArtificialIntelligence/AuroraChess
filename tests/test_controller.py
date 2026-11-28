@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import torch
 import time
+import pytest
 import inspect
 import threading
 from concurrent.futures import CancelledError
@@ -71,6 +72,19 @@ def test_integrated_control_heads_have_stable_shapes_and_decisions() -> None:
 	assert output.leaf_batch_logits.shape == (1, 6)
 	assert output.exploration_logits.shape == (1, 5)
 	assert ControllerDecision.from_output(output) == ControllerDecision.from_output(output)
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required for this device-placement test")
+def test_cuda_live_search_evaluates_the_controller_and_returns_a_legal_move() -> None:
+	"""Live search sends its controller position to the accelerator."""
+	board = chess.Board()
+	board.push_san("e4")
+	engine = InferenceEngine.from_network(_model(), device="cuda", num_simulations=4)
+	try:
+		move = engine.get_best_move(board, depth=1, reasoning="live", reasoning_callback=lambda _: None)
+		assert move in board.legal_moves
+		assert engine.last_controller_decisions
+	finally:
+		engine.close()
 
 def test_controller_trace_store_round_trips_separately_from_replay(tmp_path) -> None:
 	"""Controller supervision uses its own strict JSONL schema."""
@@ -179,6 +193,7 @@ def test_engine_planner_has_no_reply_cap_and_preserves_primary_search_state(monk
 	decision = ControllerDecision(SearchAction.STOP, 1, 1.0, 0.05, 1.0, 0.9)
 	engine.last_controller_decisions = [decision]
 	primary_trace = engine.last_reasoning_trace
+	published = []
 	batch_calls = []
 	priorities = []
 	def evaluate_many(boards, *, priority, should_stop=None):
@@ -200,11 +215,16 @@ def test_engine_planner_has_no_reply_cap_and_preserves_primary_search_state(monk
 	monkeypatch.setattr("aurorachess.inference.engine.MCTS", PremoveMCTS)
 	try:
 		board = chess.Board()
-		session = engine.start_conditional_premove_planning(board)
+		session = engine.start_conditional_premove_planning(
+			board, on_response=lambda reply, response, refined: published.append((reply, response, refined)),
+		)
 		assert session is not None and session.wait(2.0)
 		assert session.failure is None
 		snapshot = session.snapshot()
 		assert len(snapshot.responses) == len(list(board.legal_moves)) == 20
+		assert len(published) == 40
+		assert all(not refined for _, _, refined in published[:20])
+		assert {reply.uci(): response.uci() for reply, response, refined in published if refined} == snapshot.responses
 		assert batch_calls == [1, 20]
 		assert all(priority == PREMOVE_INFERENCE_PRIORITY for priority in priorities)
 		assert engine.mcts.inference_priority == PRIMARY_INFERENCE_PRIORITY

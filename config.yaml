@@ -8,6 +8,10 @@
 
 device: "auto"                 # Select an available CUDA/ROCm accelerator, otherwise use CPU deliberately
 
+# Command-line interface defaults
+cli:
+  reasoning: "final"            # Default move explanation mode: off, final, or live
+
 # ==============================================================================
 
 # Model Architecture Configuration
